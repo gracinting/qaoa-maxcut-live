@@ -1,0 +1,5 @@
+# uv workspace root. The backend project lives in backend/pyproject.toml; this
+# file only exists so `uv run ...` works from the repo root, which is where the
+# phase acceptance commands are run. It holds no code and no dependencies.
+[tool.uv.workspace]
+members = ["backend"]

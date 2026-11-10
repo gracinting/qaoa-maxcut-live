@@ -1,0 +1,5 @@
+dist
+coverage
+package-lock.json
+# Recorded runs must stay byte-identical to what `qaoa run` writes.
+public/runs

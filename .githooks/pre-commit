@@ -1,0 +1,4 @@
+#!/bin/sh
+# Enabled by `make hooks` (also run by `make install`). Runs the same checks as CI.
+# Fix formatting with `make format`. Skip once with `git commit --no-verify`.
+exec make lint

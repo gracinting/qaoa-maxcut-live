@@ -1,0 +1,51 @@
+[project]
+name = "qaoa-maxcut-live"
+version = "0.1.0"
+authors = [{ name = "Gracin" }]
+description = "Live 3D QAOA Max-Cut visualizer: NumPy statevector engine and FastAPI streaming server"
+requires-python = "==3.12.*"
+dependencies = [
+    "fastapi==0.162.2",
+    "networkx==3.7",
+    "numpy==2.5.4",
+    "pydantic==2.14.3",
+    "uvicorn[standard]==0.54.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project.scripts]
+qaoa = "qaoa.cli:main"
+
+[project.optional-dependencies]
+verify = [
+    "pennylane==0.45.1",
+]
+
+[tool.hatch.build.targets.wheel]
+# Two top-level import packages, laid out flat beside this file.
+packages = ["qaoa", "server"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers"]
+markers = ["verify: cross-check against PennyLane; needs the `verify` extra"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "UP", "B", "SIM", "NPY", "RUF"]
+ignore = [
+    "E741",                       # the contract names the layer index `l`
+    "RUF001", "RUF002", "RUF003", # γ, β, ⟨Z⟩ in strings and docstrings are intended
+]
+
+[dependency-groups]
+dev = [
+    "pytest==9.2.0",
+    "ruff==0.17.4",
+]

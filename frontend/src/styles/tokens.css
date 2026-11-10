@@ -1,0 +1,23 @@
+/* The only place colours and type are defined. To re-theme, swap this file and
+   nothing else. Values come from the Phase 4 design tokens; Phase 4 owns them. */
+:root {
+  --bg: #0a0b0d;
+  --surface: rgba(255, 255, 255, 0.035);
+  --hairline: rgba(255, 255, 255, 0.09);
+  --text: #ecedef;
+  --text-2: #8b9097;
+  --part-a: #6ee7f9; /* cyan, partition A, also the UI accent */
+  --part-b: #fbbf24; /* amber, partition B */
+  --neutral: #9aa0a6; /* undecided node */
+  --edge-dim: rgba(255, 255, 255, 0.1);
+  --font-ui: 'Geist', 'Inter Tight', system-ui, sans-serif;
+  --font-mono: 'Geist Mono', 'JetBrains Mono', ui-monospace, monospace;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --dur: 220ms;
+
+  /* Type scale, from the Phase 4 type rules */
+  --size-micro: 11px;
+  --size-body: 13px;
+  --size-headline: 56px;
+  --tracking-micro: 0.08em;
+}

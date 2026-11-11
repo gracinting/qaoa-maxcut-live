@@ -27,8 +27,11 @@ This file is the project's Global contract and agent rules. It is loaded in ever
 | `make test` | `uv run pytest backend/tests -q` and `npm --prefix frontend test` |
 | `make lint` | ruff check and format check; eslint, prettier check, `tsc -b` |
 | `make format` | Applies ruff and prettier fixes |
-| `make record` | Writes the hero run file with `qaoa run` (Phase 2 makes it work) |
-| `make build` | Production frontend build into `frontend/dist` |
+| `make record` | Writes one run file with `qaoa run`; the defaults are the hero run |
+| `make showcase` | Re-records the three showcase runs listed in `frontend/public/runs/index.json` |
+| `make types` | Regenerates `docs/PROTOCOL.md`, `frontend/src/transport/protocol.gen.ts` and the replay fixtures from `protocol.py` |
+| `make build` | Runs `make types`, then the production frontend build into `frontend/dist` |
+| `make media URL=...` | Records `media/` (three stills, `hero.mp4`, `hero.gif`) from a running copy of the page; needs Chrome and ffmpeg |
 | `make hooks` | Points git at `.githooks/`, so `make lint` runs before every commit |
 
 Run `uv` commands from the repo root. The root `pyproject.toml` is a uv workspace whose only member is `backend/`, so `uv run pytest backend/tests` and `uv run qaoa ...` work from here.
@@ -57,6 +60,7 @@ React 18 fixes the R3F family to `@react-three/fiber` 8, `@react-three/drei` 9 a
 - A cut is a bitstring z. Nodes with bit 0 are partition A; bit 1 are partition B.
 - The Max-Cut cost is maximized. The optimizer minimizes the negative expectation. Every logged and streamed `cost` is the positive expectation ⟨C⟩.
 - Spin expectations use Z eigenvalues +1 for bit 0 and -1 for bit 1, so ⟨Z_i⟩ = 1 - 2 P(bit_i = 1).
+- A frame's `z` is **not** ⟨Z_i⟩, which is exactly 0 for every node (a cut and its complement are equally likely). It is the partition mode: the leading eigenvector of ⟨Z_i Z_j⟩, scaled to [-1, 1], with a sign convention fixed within a run. See `partition_mode` in `observables.py` and the Phase 4 entry in `docs/DECISIONS.md`. Compare a bitstring with `z` only up to a global flip.
 - Angles are radians. Parameters are two arrays `gamma[p]` and `beta[p]`, layer index l from 0.
 - The convention is e^{-i γ H_C} with H_C = Σ w_ij (1 - Z_i Z_j) / 2, and e^{-i β X} per qubit. If the single-edge analytic test fails by a factor of two inside a sine, the simulator is wrong, not the test.
 
@@ -101,21 +105,25 @@ qaoa-maxcut-live/
       app.py              # Phase 3: FastAPI + /ws, /health, /runs
       session.py          # Phase 3: one Session per socket
       protocol.py         # Phase 3: pydantic models for every message
+      codegen.py          # Phase 3: writes PROTOCOL.md, protocol.gen.ts and the replay fixtures
     tests/                # each phase adds its own test files
   frontend/
     src/
       transport/          # Phase 3: RunSource, WebSocketSource, ReplaySource
+      debug/              # Phase 3: the transport debug page (debug.html, development only)
       state/              # Phase 4: the Zustand frame store
       scene/              # Phase 4: Graph3D, forces, materials, post-processing
       hud/                # Phase 4: Stats, CostChart, ParamTrails, Controls
       styles/tokens.css   # Phase 4: the only place colours and type are defined
       App.tsx             # Phase 4
     public/runs/          # Phase 5: showcase recordings and index.json
+    scripts/              # Phase 5: record-hero.ts, run by `make media`
   docs/
     PROTOCOL.md           # Phase 3: generated from protocol.py, never hand-edited
     DECISIONS.md          # every phase, append-only
   STATUS.md               # every phase, append-only
   README.md               # Phase 0 stub; Phase 5 writes the full text
+  media/                  # Phase 5: hero.gif, hero.mp4 and three stills, written by `make media`
   Makefile                # Phase 0; Phase 3 adds type generation to `make build`
   .github/workflows/      # Phase 0 CI; Phase 5 adds the Pages deploy
 ```

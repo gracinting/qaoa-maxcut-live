@@ -1,0 +1,586 @@
+/* The HUD: four quiet panels at the corners of the stage. Every colour, face and size is a
+   token from tokens.css. */
+
+.hud {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: auto 1fr auto;
+  grid-template-areas:
+    'title stats'
+    '. .'
+    'chart controls';
+  gap: 16px;
+  padding: 16px;
+  pointer-events: none; /* the stage underneath takes drags; panels opt back in */
+}
+
+.panel {
+  --rise: 8px;
+  min-width: 0;
+  padding: 14px 16px;
+  /* the tint from the token, over enough of the page colour to keep text readable when the
+     graph passes behind */
+  background:
+    linear-gradient(var(--surface), var(--surface)), color-mix(in srgb, var(--bg) 78%, transparent);
+  border: 1px solid var(--hairline);
+  border-radius: 4px;
+  backdrop-filter: blur(6px);
+  pointer-events: auto;
+  animation: panel-in 480ms var(--ease) both;
+}
+
+.panel--title {
+  grid-area: title;
+  justify-self: start;
+  align-self: start;
+  width: min(100%, 340px);
+}
+
+.panel--stats {
+  grid-area: stats;
+  justify-self: end;
+  align-self: start;
+  width: min(100%, 300px);
+  animation-delay: 60ms;
+}
+
+.panel--chart {
+  grid-area: chart;
+  justify-self: start;
+  align-self: end;
+  display: flex;
+  gap: 20px;
+  animation-delay: 120ms;
+}
+
+.panel--controls {
+  grid-area: controls;
+  justify-self: end;
+  align-self: end;
+  width: min(100%, 372px);
+  animation-delay: 180ms;
+}
+
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--rise));
+  }
+}
+
+/* ------------------------------------------------------------------ type */
+
+.micro {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--size-micro);
+  letter-spacing: var(--tracking-micro);
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+}
+
+.lede {
+  margin: 6px 0 0;
+  max-width: 44ch;
+  color: var(--text-2);
+}
+
+.run-line {
+  margin: 10px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--hairline);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.swatch--a {
+  background: var(--part-a);
+}
+
+.swatch--b {
+  background: var(--part-b);
+}
+
+.swatch--neutral {
+  background: var(--neutral);
+}
+
+/* ----------------------------------------------------------------- stats */
+
+.headline {
+  margin: 2px 0 10px;
+  font-family: var(--font-mono);
+  font-size: var(--size-headline);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+}
+
+.headline--empty {
+  color: var(--text-2);
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 16px;
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+
+.stats dd,
+.speed__value,
+.chart__label {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.stats dd {
+  margin: 1px 0 0;
+  font-size: 15px;
+}
+
+.of {
+  color: var(--text-2);
+}
+
+/* ---------------------------------------------------------------- charts */
+
+.figure {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.chart {
+  display: block;
+  width: 280px;
+  height: 116px;
+  overflow: visible;
+}
+
+.chart--square {
+  width: 116px;
+}
+
+.chart__rule,
+.chart__frame,
+.chart__cursor {
+  fill: none;
+  stroke: var(--hairline);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.chart__rule--dashed {
+  stroke: var(--text-2);
+  stroke-dasharray: 2 4;
+  opacity: 0.7;
+}
+
+.chart__cursor {
+  stroke: var(--part-a);
+  opacity: 0.45;
+}
+
+.chart__line {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.chart__line--ahead {
+  stroke: var(--text-2);
+  opacity: 0.4;
+}
+
+.chart__line--trail {
+  stroke-width: 1.25;
+}
+
+.chart__dot {
+  fill: var(--part-a);
+}
+
+.chart__label {
+  fill: var(--text-2);
+  font-size: 10px;
+}
+
+.chart__label--head {
+  fill: var(--text);
+}
+
+/* -------------------------------------------------------------- controls */
+
+.transport,
+.source-row,
+.graph-form {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+}
+
+.source-row,
+.graph-form,
+.run-picker {
+  margin-top: 12px;
+}
+
+.graph-form {
+  flex-wrap: wrap;
+}
+
+.graph-form .text-button {
+  margin-left: auto;
+}
+
+.icon-button,
+.text-button,
+.segmented button,
+.field input,
+.field select {
+  height: 32px;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--hairline);
+  border-radius: 3px;
+  font: inherit;
+  transition:
+    border-color var(--dur) var(--ease),
+    background-color var(--dur) var(--ease);
+}
+
+.icon-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.icon-button--main {
+  width: 44px;
+  color: var(--bg);
+  background: var(--text);
+  border-color: var(--text);
+}
+
+.text-button {
+  padding: 0 12px;
+  cursor: pointer;
+}
+
+.icon-button:hover:not(:disabled),
+.text-button:hover,
+.segmented button:hover,
+.field input:hover,
+.field select:hover {
+  border-color: var(--text-2);
+}
+
+.icon-button--main:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 86%, var(--bg));
+}
+
+.icon-button:disabled,
+.field input:disabled {
+  color: var(--text-2);
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.speed {
+  display: grid;
+  flex: 1;
+  gap: 6px;
+  min-width: 0;
+  margin-left: 8px;
+}
+
+.speed__value {
+  color: var(--text);
+}
+
+.speed input {
+  width: 100%;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--part-a);
+}
+
+.segmented {
+  display: flex;
+  flex: none;
+}
+
+.segmented button {
+  padding: 0 11px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.segmented button + button {
+  margin-left: -1px;
+  border-radius: 0 3px 3px 0;
+}
+
+.segmented button:first-child {
+  border-radius: 3px 0 0 3px;
+}
+
+.segmented button[aria-pressed='true'] {
+  position: relative;
+  color: var(--text);
+  background: var(--surface);
+  border-color: var(--text-2);
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.field--wide {
+  flex: 1 0 100%; /* a row of its own */
+}
+
+.field input,
+.field select {
+  width: 100%;
+  padding: 0 8px;
+}
+
+.field input {
+  width: 62px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.field select {
+  /* a native select, with the page's colours for its closed state */
+  background: var(--bg);
+}
+
+.status,
+.hint {
+  margin: 10px 0 0;
+  color: var(--text-2);
+}
+
+.status:empty {
+  display: none;
+}
+
+.status--trouble {
+  color: var(--part-b);
+}
+
+.hint {
+  padding-top: 10px;
+  border-top: 1px solid var(--hairline);
+  font-size: var(--size-micro);
+}
+
+:focus-visible {
+  outline: 2px solid var(--part-a);
+  outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------ small screens
+   Under 720 px the two right panels stack under the title, and the chart becomes a
+   sparkline along the bottom. */
+
+@media (max-width: 719px) {
+  .hud {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+  }
+
+  .panel {
+    padding: 10px 12px;
+  }
+
+  .panel--title,
+  .panel--stats,
+  .panel--controls {
+    width: 100%;
+  }
+
+  .lede,
+  .hint,
+  .run-line {
+    display: none;
+  }
+
+  .legend {
+    margin-top: 6px;
+  }
+
+  .panel--stats {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0 16px;
+    align-items: center;
+  }
+
+  .panel--stats > .micro {
+    grid-column: 1 / -1;
+  }
+
+  .headline {
+    margin: 0;
+    font-size: 40px;
+  }
+
+  .stats {
+    gap: 4px 12px;
+    padding: 0;
+    border: 0;
+  }
+
+  .stats dd {
+    font-size: var(--size-body);
+  }
+
+  .panel--chart {
+    order: 9;
+    width: 100%;
+    margin-top: auto;
+  }
+
+  .panel--chart .figure {
+    flex: 1;
+    gap: 4px;
+  }
+
+  .chart--spark {
+    width: 100%;
+    height: 36px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel {
+    animation: none;
+  }
+
+  .icon-button,
+  .text-button,
+  .segmented button,
+  .field input,
+  .field select {
+    transition: none;
+  }
+}
+
+/* ---------------------------------------------------------------- dialog */
+
+.dialog {
+  width: min(440px, calc(100vw - 32px));
+  padding: 20px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--hairline);
+  border-radius: 4px;
+}
+
+.dialog::backdrop {
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+}
+
+.dialog p {
+  margin: 0 0 14px;
+  color: var(--text-2);
+}
+
+.dialog code {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.dialog__title {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.dialog .field {
+  margin-bottom: 14px;
+}
+
+.dialog .field input {
+  width: 100%;
+}
+
+.dialog .dialog__refusal {
+  color: var(--part-b);
+}
+
+.dialog .dialog__note {
+  font-size: 12px;
+}
+
+.dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.text-button--primary {
+  color: var(--bg);
+  background: var(--text);
+  border-color: var(--text);
+}
+
+.text-button--primary:hover {
+  background: color-mix(in srgb, var(--text) 86%, var(--bg));
+}
+
+/* ----------------------------------------------- embedded: ?chrome=min
+   No controls. The title, the ratio and the curve stay, because they are what the page says. */
+
+.app--min .lede,
+.app--min .hint {
+  display: none;
+}

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Transport debug · QAOA Max-Cut Live</title>
+  </head>
+  <body>
+    <main class="debug">
+      <header>
+        <h1>Transport debug</h1>
+        <p>
+          Every message a <code>RunSource</code> delivers, live or replayed. Development only: this
+          page is not part of the production build.
+        </p>
+      </header>
+
+      <form id="controls" class="panel">
+        <fieldset>
+          <legend>Source</legend>
+          <label>
+            Source
+            <select id="source">
+              <option value="live">Live: WebSocket /ws</option>
+              <option value="replay">Replay: run file</option>
+            </select>
+          </label>
+          <label class="wide">
+            Run file URL
+            <input id="replay-url" type="text" spellcheck="false" />
+          </label>
+          <button id="connect" type="button">Connect</button>
+        </fieldset>
+
+        <fieldset>
+          <legend>Run (replay ignores the graph and optimizer)</legend>
+          <label>
+            Graph
+            <select id="kind">
+              <option value="wan">wan</option>
+              <option value="regular3">regular3</option>
+              <option value="erdos">erdos</option>
+              <option value="small_world">small_world</option>
+              <option value="ring">ring</option>
+            </select>
+          </label>
+          <label>Nodes <input id="n" type="number" value="12" /></label>
+          <label>Layers <input id="p" type="number" value="3" /></label>
+          <label>Steps <input id="steps" type="number" value="200" /></label>
+          <label>
+            Init
+            <select id="init">
+              <option value="random">random</option>
+              <option value="tqa">tqa</option>
+            </select>
+          </label>
+          <label>Seed <input id="seed" type="number" value="7" /></label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Transport</legend>
+          <button id="start" type="button">Start</button>
+          <button id="pause" type="button">Pause</button>
+          <button id="resume" type="button">Resume</button>
+          <button id="stop" type="button">Stop</button>
+          <label class="wide">
+            Speed <output id="speed-value">12</output> steps per second
+            <input id="speed" type="range" step="1" value="12" />
+          </label>
+          <label class="wide">
+            Seek to step <output id="seek-value">0</output>
+            <input id="seek" type="range" min="0" max="0" step="1" value="0" disabled />
+          </label>
+        </fieldset>
+      </form>
+
+      <dl id="status" class="panel">
+        <div>
+          <dt>Connection</dt>
+          <dd id="connection">closed</dd>
+        </div>
+        <div>
+          <dt>Run</dt>
+          <dd id="run">none</dd>
+        </div>
+        <div>
+          <dt>Frames</dt>
+          <dd id="frames">0</dd>
+        </div>
+        <div>
+          <dt>Measured rate</dt>
+          <dd id="rate">0.0 /s</dd>
+        </div>
+        <div>
+          <dt>Ratio</dt>
+          <dd id="ratio">n/a</dd>
+        </div>
+      </dl>
+
+      <pre id="log" class="panel" aria-live="off"></pre>
+    </main>
+    <script type="module" src="/src/debug/main.ts"></script>
+  </body>
+</html>

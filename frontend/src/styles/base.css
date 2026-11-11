@@ -31,26 +31,3 @@ body {
   position: absolute;
   inset: 0;
 }
-
-.title-panel {
-  position: absolute;
-  top: 16px;
-  left: 16px;
-  max-width: calc(100% - 32px);
-  pointer-events: none; /* pointer input falls through to the stage */
-}
-
-.title {
-  margin: 0;
-  font-size: var(--size-body);
-  font-weight: 600;
-  letter-spacing: 0.01em;
-}
-
-.micro {
-  margin: 2px 0 0;
-  color: var(--text-2);
-  font-size: var(--size-micro);
-  letter-spacing: var(--tracking-micro);
-  text-transform: uppercase;
-}

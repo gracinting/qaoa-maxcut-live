@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 470" role="img" aria-labelledby="title desc" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif">
+  <title id="title">QAOA Max-Cut Live architecture</title>
+  <desc id="desc">A Python engine computes one frame per optimizer step. The frames reach the browser either live over a WebSocket or from a recorded run file. In the browser both arrive through the same RunSource interface, go into one store, and drive the 3D scene and the HUD.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#8b9097"/>
+    </marker>
+    <style>
+      .bg { fill: #0a0b0d; }
+      .group { fill: none; stroke: #2a2c30; stroke-width: 1; }
+      .box { fill: #15171a; stroke: #33363b; stroke-width: 1; }
+      .a { stroke: #6ee7f9; }
+      .b { stroke: #fbbf24; }
+      .h { fill: #8b9097; font-size: 11px; letter-spacing: 0.08em; }
+      .t { fill: #ecedef; font-size: 13px; font-weight: 600; }
+      .s { fill: #8b9097; font-size: 11.5px; }
+      .m { fill: #ecedef; font-size: 11.5px; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; }
+      .flow { fill: none; stroke: #8b9097; stroke-width: 1.25; marker-end: url(#arrow); }
+      .live { stroke: #6ee7f9; }
+      .rec { stroke: #fbbf24; }
+    </style>
+  </defs>
+
+  <rect class="bg" width="980" height="470" rx="6"/>
+
+  <!-- Python engine -->
+  <rect class="group" x="20" y="20" width="250" height="430" rx="4"/>
+  <text class="h" x="36" y="44">PYTHON ENGINE · backend/qaoa</text>
+
+  <rect class="box" x="36" y="60" width="218" height="62" rx="3"/>
+  <text class="t" x="50" y="83">Graph</text>
+  <text class="s" x="50" y="101">NetworkX generators, weights,</text>
+  <text class="s" x="50" y="115">brute-force best cut</text>
+
+  <rect class="box" x="36" y="146" width="218" height="62" rx="3"/>
+  <text class="t" x="50" y="169">Statevector simulator</text>
+  <text class="s" x="50" y="187">NumPy: phase by the cost vector,</text>
+  <text class="s" x="50" y="201">one 2 × 2 rotation per qubit</text>
+
+  <rect class="box" x="36" y="232" width="218" height="76" rx="3"/>
+  <text class="t" x="50" y="255">Observables</text>
+  <text class="s" x="50" y="273">⟨C⟩, cut probability per edge,</text>
+  <text class="s" x="50" y="287">partition mode per node,</text>
+  <text class="s" x="50" y="301">most probable bitstrings</text>
+
+  <rect class="box" x="36" y="332" width="218" height="100" rx="3"/>
+  <text class="t" x="50" y="355">Optimizer</text>
+  <text class="s" x="50" y="373">Adam on exact gradients.</text>
+  <text class="s" x="50" y="387">A generator: each next() is one</text>
+  <text class="s" x="50" y="401">step and yields one frame, so</text>
+  <text class="s" x="50" y="415">the caller sets the pace</text>
+
+  <path class="flow" d="M145 122V144"/>
+  <path class="flow" d="M145 208V230"/>
+  <path class="flow" d="M145 308V330"/>
+
+  <!-- Two ways out -->
+  <rect class="box a" x="330" y="112" width="250" height="100" rx="3"/>
+  <text class="h" x="344" y="134">LIVE · backend/server</text>
+  <text class="t" x="344" y="156">FastAPI session</text>
+  <text class="s" x="344" y="174">One run per WebSocket. Paces the</text>
+  <text class="s" x="344" y="188">generator; pause, resume, stop</text>
+  <text class="s" x="344" y="202">and speed change mid-run</text>
+
+  <rect class="box b" x="330" y="262" width="250" height="100" rx="3"/>
+  <text class="h" x="344" y="284">RECORDED · qaoa run</text>
+  <text class="t" x="344" y="306">Run file</text>
+  <text class="s" x="344" y="324">The same frames, drained to</text>
+  <text class="m" x="344" y="340">public/runs/&lt;id&gt;.json</text>
+  <text class="s" x="344" y="354">Served as a static file</text>
+
+  <path class="flow live" d="M254 372H292V162H328"/>
+  <path class="flow rec" d="M254 392H308V312H328"/>
+  <text class="s" x="330" y="388">One frame per step, either way.</text>
+
+  <!-- Browser -->
+  <rect class="group" x="640" y="20" width="320" height="430" rx="4"/>
+  <text class="h" x="656" y="44">BROWSER · frontend/src</text>
+
+  <rect class="box" x="656" y="112" width="288" height="100" rx="3"/>
+  <text class="t" x="670" y="135">RunSource</text>
+  <text class="s" x="670" y="153">One interface, two implementations:</text>
+  <text class="m" x="670" y="171">WebSocketSource</text>
+  <text class="s" x="790" y="171">live, reconnects</text>
+  <text class="m" x="670" y="189">ReplaySource</text>
+  <text class="s" x="790" y="189">file, can seek</text>
+  <text class="s" x="670" y="205">Both emit hello, frame × N, done</text>
+
+  <rect class="box" x="656" y="238" width="288" height="52" rx="3"/>
+  <text class="t" x="670" y="261">Store</text>
+  <text class="s" x="670" y="279">Zustand: frames, cursor, playing, speed</text>
+
+  <rect class="box" x="656" y="318" width="136" height="114" rx="3"/>
+  <text class="t" x="670" y="341">3D scene</text>
+  <text class="s" x="670" y="359">d3-force-3d layout</text>
+  <text class="s" x="670" y="373">moved by frames;</text>
+  <text class="s" x="670" y="387">three.js instanced</text>
+  <text class="s" x="670" y="401">nodes, fat-line</text>
+  <text class="s" x="670" y="415">edges, bloom</text>
+
+  <rect class="box" x="808" y="318" width="136" height="114" rx="3"/>
+  <text class="t" x="822" y="341">HUD</text>
+  <text class="s" x="822" y="359">Ratio headline,</text>
+  <text class="s" x="822" y="373">cost curve, angle</text>
+  <text class="s" x="822" y="387">trails, controls.</text>
+  <text class="s" x="822" y="401">SVG charts, no</text>
+  <text class="s" x="822" y="415">charting library</text>
+
+  <path class="flow live" d="M580 162H654"/>
+  <text class="s" x="584" y="152">WebSocket</text>
+  <path class="flow rec" d="M580 312H618V196H654"/>
+  <text class="s" x="588" y="330">fetch</text>
+  <path class="flow" d="M800 212V236"/>
+  <path class="flow" d="M724 290V316"/>
+  <path class="flow" d="M876 290V316"/>
+
+  <text class="s" x="656" y="72">The browser never computes quantum state.</text>
+  <text class="s" x="656" y="88">It cannot tell a live run from a recording.</text>
+</svg>

@@ -1,0 +1,23 @@
+{
+  "default": "wan-12-p3-s29",
+  "runs": [
+    {
+      "id": "wan-12-p3-s29",
+      "file": "wan-12-p3-s29.json",
+      "title": "Regional network, 12 sites",
+      "caption": "Two hubs and a ring of ten sites. One split is best: it puts 15 of the 18 links across the two channels."
+    },
+    {
+      "id": "regular3-14-p3-s20",
+      "file": "regular3-14-p3-s20.json",
+      "title": "3-regular graph, 14 nodes",
+      "caption": "Every node has exactly three links. The best splits cut 19 of the 21."
+    },
+    {
+      "id": "small_world-16-p2-s5",
+      "file": "small_world-16-p2-s5.json",
+      "title": "Small world, 16 nodes",
+      "caption": "The largest graph the simulator handles, at 65,536 amplitudes. Eleven different splits tie for best, so several nodes never pick a side."
+    }
+  ]
+}

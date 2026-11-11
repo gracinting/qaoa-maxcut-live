@@ -3,6 +3,8 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
 export default defineConfig({
+  // GitHub Pages serves the site under the repository name; the Pages workflow passes it.
+  base: process.env.BASE_PATH ?? '/',
   plugins: [react()],
   server: {
     port: 5173,
@@ -29,6 +31,8 @@ export default defineConfig({
         find: /^@react-three\/fiber$/,
         replacement: '@react-three/fiber/dist/react-three-fiber.esm.js',
       },
+      // maath, which @react-three/postprocessing imports, has the same shape and problem
+      { find: /^maath$/, replacement: 'maath/dist/maath.esm.js' },
     ],
     server: { deps: { inline: [/@react-three\//] } },
   },

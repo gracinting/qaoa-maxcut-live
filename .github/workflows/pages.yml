@@ -1,0 +1,55 @@
+name: Pages
+
+# Builds the static frontend and publishes it to GitHub Pages. The page plays recorded
+# runs, so it needs no backend. One-time setup: in the repository's Settings, under Pages,
+# set the source to "GitHub Actions".
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false # let a deployment that has started finish
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci --prefix frontend
+      - id: pages
+        uses: actions/configure-pages@v6
+      # The protocol types are committed, and the backend job in CI fails when they are
+      # stale, so this build needs no Python. BASE_PATH is the repository path on Pages.
+      - name: Build
+        run: npm --prefix frontend run build
+        env:
+          BASE_PATH: ${{ steps.pages.outputs.base_path }}/
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: frontend/dist
+
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

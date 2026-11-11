@@ -6,17 +6,20 @@
 NODE_STAMP   := frontend/node_modules/.package-lock.json
 CONCURRENTLY := frontend/node_modules/.bin/concurrently
 
-# `make record` arguments. RUN_ID follows the run-file naming, e.g. wan-12-p2-s7.
+# `make record` arguments; the defaults are the hero run. RUN_ID follows the run-file
+# naming, e.g. wan-12-p3-s29.
 KIND   ?= wan
 N      ?= 12
-P      ?= 2
+P      ?= 3
 STEPS  ?= 200
 INIT   ?= random
-SEED   ?= 7
+SEED   ?= 29
+LR     ?= 0.015
 RUN_ID ?= $(KIND)-$(N)-p$(P)-s$(SEED)
+RUNS   := frontend/public/runs
 
 .PHONY: help install hooks dev test test-backend test-frontend lint lint-backend \
-        lint-frontend format record build clean
+        lint-frontend format record showcase types build media clean
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' Makefile | awk -F':.*## ' '{printf "  %-15s %s\n", $$1, $$2}'
@@ -68,12 +71,29 @@ format: $(NODE_STAMP) ## Apply ruff and prettier fixes
 	uv run ruff format backend
 	npm --prefix frontend run format
 
-record: ## Write a run file (Phase 2): make record KIND=wan N=12 P=2 SEED=7
+record: ## Write one run file: make record KIND=regular3 N=14 P=3 SEED=20 LR=0.02
 	uv run qaoa run --kind $(KIND) --n $(N) --p $(P) --steps $(STEPS) --init $(INIT) \
-		--seed $(SEED) --out frontend/public/runs/$(RUN_ID).json
+		--seed $(SEED) --lr $(LR) --out $(RUNS)/$(RUN_ID).json
 
-build: $(NODE_STAMP) ## Production frontend build into frontend/dist
+# The three runs listed in $(RUNS)/index.json. Seeds and learning rates were picked from
+# `qaoa sweep` output; docs/DECISIONS.md (Phase 5) has the reasoning.
+showcase: ## Re-record the three showcase runs the page plays
+	uv run qaoa run --kind wan --n 12 --p 3 --seed 29 --lr 0.015 --out $(RUNS)/wan-12-p3-s29.json
+	uv run qaoa run --kind regular3 --n 14 --p 3 --seed 20 --lr 0.02 \
+		--out $(RUNS)/regular3-14-p3-s20.json
+	uv run qaoa run --kind small_world --n 16 --p 2 --seed 5 --lr 0.02 \
+		--out $(RUNS)/small_world-16-p2-s5.json
+
+types: ## Regenerate docs/PROTOCOL.md, the TypeScript protocol types and the replay fixtures
+	uv run python -m server.codegen
+
+build: $(NODE_STAMP) types ## Regenerate the protocol types, then build frontend/dist
 	npm --prefix frontend run build
+
+URL ?= http://localhost:4173/
+
+media: $(NODE_STAMP) ## Record media/ from a running page: make media URL=https://...
+	cd frontend && node scripts/record-hero.ts $(URL) ../media
 
 clean: ## Remove build output and tool caches
 	rm -rf frontend/dist backend/.pytest_cache .pytest_cache .ruff_cache backend/.ruff_cache

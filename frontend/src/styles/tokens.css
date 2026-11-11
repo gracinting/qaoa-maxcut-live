@@ -10,8 +10,9 @@
   --part-b: #fbbf24; /* amber, partition B */
   --neutral: #9aa0a6; /* undecided node */
   --edge-dim: rgba(255, 255, 255, 0.1);
-  --font-ui: 'Geist', 'Inter Tight', system-ui, sans-serif;
-  --font-mono: 'Geist Mono', 'JetBrains Mono', ui-monospace, monospace;
+  /* 'Geist Variable' is the family name of the self-hosted files loaded in main.tsx */
+  --font-ui: 'Geist Variable', 'Geist', 'Inter Tight', system-ui, sans-serif;
+  --font-mono: 'Geist Mono Variable', 'Geist Mono', 'JetBrains Mono', ui-monospace, monospace;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --dur: 220ms;
 

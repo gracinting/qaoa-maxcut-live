@@ -1,0 +1,164 @@
+/* The transport debug page. Colours and type come from tokens.css only. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--size-body);
+  line-height: 1.5;
+}
+
+.debug {
+  display: grid;
+  gap: 16px;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 24px 16px 48px;
+}
+
+h1 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 500;
+}
+
+p {
+  margin: 0;
+  max-width: 68ch;
+  color: var(--text-2);
+}
+
+code,
+pre,
+input,
+select,
+output,
+dd {
+  font-family: var(--font-mono);
+}
+
+.panel {
+  margin: 0;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+}
+
+fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+fieldset + fieldset {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hairline);
+}
+
+legend {
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 0;
+  color: var(--text-2);
+  font-size: var(--size-micro);
+  letter-spacing: var(--tracking-micro);
+  text-transform: uppercase;
+}
+
+label {
+  display: grid;
+  gap: 4px;
+  color: var(--text-2);
+  font-size: var(--size-micro);
+}
+
+label.wide {
+  flex: 1 1 260px;
+}
+
+input,
+select,
+button {
+  height: 32px;
+  padding: 0 10px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--hairline);
+  border-radius: 4px;
+  font-size: var(--size-body);
+}
+
+input[type='number'] {
+  width: 88px;
+}
+
+input[type='range'] {
+  padding: 0;
+  accent-color: var(--part-a);
+}
+
+button {
+  font-family: var(--font-ui);
+  cursor: pointer;
+  transition: border-color var(--dur) var(--ease);
+}
+
+button:hover {
+  border-color: var(--text-2);
+}
+
+:focus-visible {
+  outline: 2px solid var(--part-a);
+  outline-offset: 2px;
+}
+
+:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+#status {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px 24px;
+}
+
+dt {
+  color: var(--text-2);
+  font-size: var(--size-micro);
+  letter-spacing: var(--tracking-micro);
+  text-transform: uppercase;
+}
+
+dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+#log {
+  height: 420px;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre;
+  color: var(--text-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button {
+    transition: none;
+  }
+}

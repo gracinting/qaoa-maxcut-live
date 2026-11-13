@@ -1,0 +1,20 @@
+/* The light theme: tokens.css overridden, and nothing else. Open the page with ?theme=light.
+   The two partition colours are darker than on the dark page so they hold against a light
+   ground, and stay a blue and an orange, which remain distinct under red-green colour
+   blindness. */
+:root[data-theme='light'] {
+  --bg: #f3f3f0;
+  --surface: rgba(10, 11, 13, 0.035);
+  --hairline: rgba(10, 11, 13, 0.14);
+  --text: #16181b;
+  --text-2: #5f656d;
+  --part-a: #0e7c9a;
+  --part-b: #c2690a;
+  --neutral: #8d9399;
+  --edge-dim: rgba(10, 11, 13, 0.12);
+
+  --scene-blend: multiply;
+  --scene-bloom: 0;
+  --scene-glow: 0.25;
+  color-scheme: light;
+}

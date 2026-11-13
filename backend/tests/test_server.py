@@ -15,6 +15,7 @@ from collections.abc import Coroutine, Iterator
 from dataclasses import dataclass
 from typing import Any
 
+import msgpack
 import pytest
 import uvicorn
 from fastapi import FastAPI
@@ -22,8 +23,9 @@ from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import InvalidStatus
 
 from qaoa import OptimizerConfig, QAOAModel, frame_record, make_graph, run, write_run
+from server import session as session_module
 from server.app import create_app
-from server.protocol import FrameMessage, HelloMessage
+from server.protocol import FrameMessage, HelloMessage, RunFile
 
 FRAME_KEYS = ["v", "type", "step", "gamma", "beta", "cost", "ratio", "p_opt", "grad_norm"]
 FRAME_KEYS += ["z", "cut_prob", "top"]
@@ -62,7 +64,7 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
     (runs / "index.json").write_text("[]")
     (runs / "broken.json").write_text("{not json")
 
-    app = create_app(runs_dir=runs)
+    app = create_app(runs_dir=runs, record_dir=tmp_path_factory.mktemp("recordings"))
     srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
     thread = threading.Thread(target=srv.run, daemon=True)
     thread.start()
@@ -403,3 +405,138 @@ def test_runs_serves_nothing_else(server: Server, path: str) -> None:
 def test_cors_ignores_unknown_origins(server: Server) -> None:
     _, headers, _ = server.get("/health", origin="https://example.com")
     assert "access-control-allow-origin" not in {k.lower() for k in headers}
+
+
+# --- stretch: msgpack frames, chosen by WebSocket subprotocol
+
+MSGPACK = "qaoa.v1.msgpack"
+
+
+def without_wall_ms(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{k: v for k, v in m.items() if k != "wall_ms"} for m in messages]
+
+
+def test_ws_msgpack_frames_carry_the_same_messages(server: Server) -> None:
+    async def scenario(subprotocols: list[str] | None) -> tuple[str | None, list[Any]]:
+        async with connect(server.ws, subprotocols=subprotocols) as ws:  # type: ignore[arg-type]
+            await ws.send(start_msg(steps=6))
+            raw = []
+            while True:
+                raw.append(await asyncio.wait_for(ws.recv(), 5))
+                decoded = (
+                    msgpack.unpackb(raw[-1]) if isinstance(raw[-1], bytes) else json.loads(raw[-1])
+                )
+                if decoded["type"] in ("done", "error"):
+                    return ws.subprotocol, raw
+
+    chosen, packed = drive(scenario([MSGPACK, "qaoa.v1.json"]))
+    assert chosen == MSGPACK
+    assert all(isinstance(m, bytes) for m in packed)
+    default, text = drive(scenario(None))
+    assert default is None and all(isinstance(m, str) for m in text)
+
+    from_msgpack = [msgpack.unpackb(m) for m in packed]
+    from_json = [json.loads(m) for m in text]
+    assert [m["type"] for m in from_msgpack] == ["hello"] + ["frame"] * 7 + ["done"]
+    assert without_wall_ms(from_msgpack) == without_wall_ms(from_json)
+    # Not smaller: a float rounded to 5 decimals is about 7 characters of JSON and always 9
+    # bytes of msgpack. The two encodings come out within a few percent of each other.
+    sizes = sum(map(len, packed)), sum(len(m.encode()) for m in text)
+    assert 0.85 < sizes[0] / sizes[1] < 1.15
+
+
+def test_ws_subprotocol_negotiation(server: Server) -> None:
+    async def scenario(subprotocols: list[str]) -> tuple[str | None, bool]:
+        async with connect(server.ws, subprotocols=subprotocols) as ws:  # type: ignore[arg-type]
+            await ws.send('{"v":1,"type":"ping"}')
+            return ws.subprotocol, isinstance(await ws.recv(), str)
+
+    assert drive(scenario(["qaoa.v1.json"])) == ("qaoa.v1.json", True)
+    assert drive(scenario(["something-else"])) == (None, True)  # unknown: plain JSON
+
+
+def test_ws_msgpack_accepts_packed_and_text_requests(server: Server) -> None:
+    async def scenario() -> list[dict[str, Any]]:
+        async with connect(server.ws, subprotocols=[MSGPACK]) as ws:  # type: ignore[list-item]
+            replies = []
+            await ws.send(msgpack.packb({"v": 1, "type": "ping"}))
+            replies.append(msgpack.unpackb(await ws.recv()))
+            await ws.send('{"v":1,"type":"ping"}')
+            replies.append(msgpack.unpackb(await ws.recv()))
+            await ws.send(b"\xc1")  # never valid msgpack
+            replies.append(msgpack.unpackb(await ws.recv()))
+            return replies
+
+    pong, pong_again, error = drive(scenario())
+    assert pong == pong_again == {"v": 1, "type": "pong"}
+    assert (error["type"], error["code"]) == ("error", "bad_request")
+
+
+# --- stretch: server-side recording, `record: true` on start
+
+
+def test_ws_record_writes_the_run_file(server: Server) -> None:
+    async def scenario() -> list[dict[str, Any]]:
+        async with connect(server.ws) as ws:
+            await ws.send(start_msg(steps=5, record=True))
+            return await recv_until(ws, "done", "error")
+
+    msgs = drive(scenario())
+    done = msgs[-1]
+    assert done["type"] == "done"
+    assert done["recorded"].startswith("/runs/ring-8-p1-s7-") and done["recorded"].endswith(".json")
+
+    status, _, body = server.get(done["recorded"])
+    assert status == 200
+    doc = RunFile.model_validate_json(body, strict=True)
+    assert doc.meta.run_id == "ring-8-p1-s7" and doc.meta.wall_ms == done["wall_ms"]
+    # the file holds exactly the frames that were streamed
+    assert json.loads(body)["frames"] == [
+        {k: v for k, v in m.items() if k not in ("v", "type")} for m in msgs[1:-1]
+    ]
+    listed = json.loads(server.get("/runs")[2])["runs"]
+    assert done["recorded"] in [r["url"] for r in listed]
+
+
+def test_ws_record_keeps_what_was_sent_when_stopped(server: Server) -> None:
+    async def scenario() -> list[dict[str, Any]]:
+        async with connect(server.ws) as ws:
+            await ws.send(start_msg(steps=300, speed=60, record=True))
+            msgs = await recv_until(ws, "frame")
+            for _ in range(3):
+                msgs.append(await recv(ws))
+            await ws.send(STOP)
+            return msgs + await recv_until(ws, "done", "error")
+
+    msgs = drive(scenario())
+    done = msgs[-1]
+    frames = [m for m in msgs if m["type"] == "frame"]
+    recorded = json.loads(server.get(done["recorded"])[2])
+    assert [f["step"] for f in recorded["frames"]] == [f["step"] for f in frames]
+    assert recorded["meta"]["optimizer"]["steps"] == 300
+
+
+def test_ws_done_names_no_file_unless_asked(server: Server) -> None:
+    async def scenario() -> dict[str, Any]:
+        async with connect(server.ws) as ws:
+            await ws.send(start_msg(steps=2))
+            return (await recv_until(ws, "done", "error"))[-1]
+
+    assert "recorded" not in drive(scenario())
+
+
+def test_ws_record_stops_at_the_recordings_limit(
+    server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(session_module, "MAX_RECORDINGS", 0)
+
+    async def scenario() -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        async with connect(server.ws) as ws:
+            await ws.send(start_msg(steps=2, record=True))
+            refused = await recv(ws)
+            await ws.send(start_msg(steps=2))  # still usable without recording
+            return refused, await recv_until(ws, "done", "error")
+
+    refused, msgs = drive(scenario())
+    assert (refused["type"], refused["code"]) == ("error", "limit_exceeded")
+    assert msgs[-1]["type"] == "done"

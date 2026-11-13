@@ -1,3 +1,4 @@
+import { encode } from '@msgpack/msgpack'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RunMessage, StartRequest } from './RunSource'
 import { WebSocketSource, type ConnectionStatus } from './WebSocketSource'
@@ -7,6 +8,7 @@ class FakeSocket {
   static instances: FakeSocket[] = []
   readonly url: string
   readyState = 0
+  binaryType = 'blob'
   sent: string[] = []
   closeCode: number | undefined
   onopen: (() => void) | null = null
@@ -38,6 +40,10 @@ class FakeSocket {
     this.onmessage?.({ data: typeof message === 'string' ? message : JSON.stringify(message) })
   }
 
+  receiveBinary(data: ArrayBuffer | Uint8Array): void {
+    this.onmessage?.({ data })
+  }
+
   drop(): void {
     this.readyState = 3
     this.onclose?.()
@@ -56,17 +62,23 @@ const request: StartRequest = {
   steps_per_s: 12,
 }
 
-function makeSource() {
+let offered: string[][] = []
+
+function makeSource(format?: 'json' | 'msgpack') {
   const statuses: ConnectionStatus[] = []
   const source = new WebSocketSource('ws://test/ws', {
-    createSocket: (url) => new FakeSocket(url) as unknown as WebSocket,
+    format,
+    createSocket: (url, protocols) => {
+      offered.push(protocols)
+      return new FakeSocket(url) as unknown as WebSocket
+    },
     onStatus: (status) => statuses.push(status),
   })
   return { source, statuses }
 }
 
-async function connected() {
-  const made = makeSource()
+async function connected(format?: 'json' | 'msgpack') {
+  const made = makeSource(format)
   const pending = made.source.connect()
   sockets()[0].open()
   await pending
@@ -78,6 +90,7 @@ async function connected() {
 beforeEach(() => {
   vi.useFakeTimers()
   FakeSocket.instances = []
+  offered = []
 })
 
 afterEach(() => {
@@ -138,6 +151,25 @@ describe('WebSocketSource', () => {
     socket.receive({ v: 2, type: 'error' })
     socket.receive([1, 2, 3])
     expect(messages).toEqual([error])
+  })
+
+  it('asks for JSON by default: it offers no subprotocol', async () => {
+    await connected()
+    expect(offered).toEqual([[]])
+  })
+
+  it('offers the msgpack subprotocol when asked, and decodes binary frames', async () => {
+    const { socket, messages } = await connected('msgpack')
+    expect(offered).toEqual([['qaoa.v1.msgpack', 'qaoa.v1.json']])
+    expect(socket.binaryType).toBe('arraybuffer')
+    const error = { v: 1, type: 'error', code: 'internal', message: 'packed' }
+    const packed = encode(error)
+    socket.receiveBinary(packed)
+    socket.receiveBinary(packed.buffer.slice(packed.byteOffset, packed.byteOffset + packed.length))
+    socket.receive(error) // a server that chose JSON after all still works
+    socket.receiveBinary(new Uint8Array([0xc1])) // never valid msgpack
+    socket.receiveBinary(encode({ v: 1, type: 'pong' }))
+    expect(messages).toEqual([error, error, error])
   })
 
   it('pings every 15 seconds', async () => {

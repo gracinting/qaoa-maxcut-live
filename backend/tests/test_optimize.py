@@ -144,3 +144,82 @@ def test_gd_fallback_improves_cost() -> None:
 def test_bad_config_rejected(bad: dict) -> None:
     with pytest.raises(ValueError):
         next(run(QAOAModel(make_graph("ring", 4, seed=0), p=1), OptimizerConfig(**bad)))
+
+
+# --- SPSA (stretch): a third optimizer that sees the cost only through measurement samples
+
+
+def spsa(steps: int = 150, seed: int = 4, **kwargs) -> OptimizerConfig:
+    return OptimizerConfig(name="spsa", steps=steps, seed=seed, **kwargs)
+
+
+def test_spsa_is_reproducible_per_seed() -> None:
+    model = QAOAModel(make_graph("ring", 8, seed=0), p=2)
+    first = [(f.gamma, f.beta) for f in run(model, spsa(steps=20))]
+    again = [(f.gamma, f.beta) for f in run(model, spsa(steps=20))]
+    other = [(f.gamma, f.beta) for f in run(model, spsa(steps=20, seed=5))]
+    assert first == again
+    assert first != other
+    assert len(first) == 21
+
+
+def test_spsa_improves_the_cut() -> None:
+    for kind, n, p in (("ring", 8, 2), ("wan", 12, 3)):
+        model = QAOAModel(make_graph(kind, n, seed=0), p=p)
+        frames = list(run(model, spsa(steps=200)))
+        start, end = frames[0].obs.ratio, np.mean([f.obs.ratio for f in frames[-20:]])
+        assert end > start + 0.12, (kind, start, end)
+
+
+def test_spsa_path_depends_on_what_it_measured() -> None:
+    # tqa starts every seed at the same angles. Adam then always takes the same path;
+    # SPSA's depends on the bitstrings it happened to sample.
+    model = QAOAModel(make_graph("wan", 12, seed=0), p=2)
+
+    def path(name: str, seed: int) -> list[list[float]]:
+        cfg = OptimizerConfig(name=name, init="tqa", steps=10, seed=seed)  # type: ignore[arg-type]
+        return [f.gamma + f.beta for f in run(model, cfg)]
+
+    assert path("spsa", 1)[0] == path("spsa", 2)[0]
+    assert path("spsa", 1)[1:] != path("spsa", 2)[1:]
+    assert path("adam", 1) == path("adam", 2)
+
+
+def test_spsa_moves_every_angle_by_the_same_amount() -> None:
+    # the signature of a simultaneous perturbation: one measured difference, applied to
+    # every angle with a random sign
+    model = QAOAModel(make_graph("wan", 12, seed=0), p=3)
+    frames = list(run(model, spsa(steps=12)))
+    for before, after in pairwise(frames):
+        moved = np.abs(np.array(after.gamma + after.beta) - np.array(before.gamma + before.beta))
+        assert moved.max() > 0
+        np.testing.assert_allclose(moved, moved[0], rtol=1e-9)
+
+
+def test_spsa_costs_two_state_preparations_per_step_at_any_depth(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for p in (1, 4):
+        model = QAOAModel(make_graph("ring", 6, seed=0), p=p)
+        calls = 0
+        prepare = model.state
+
+        def counted(gammas, betas, prepare=prepare):
+            nonlocal calls
+            calls += 1
+            return prepare(gammas, betas)
+
+        monkeypatch.setattr(model, "state", counted)
+        frames = run(model, spsa(steps=5))
+        next(frames)  # frame 0 also calibrates the step size
+        calls = 0
+        next(frames)
+        # two for the gradient estimate, one for the frame's exact observables; Adam needs 4p + 1
+        assert calls == 3, p
+
+
+def test_spsa_frames_report_exact_observables() -> None:
+    model = QAOAModel(make_graph("ring", 8, seed=0), p=1)
+    for frame in list(run(model, spsa(steps=10)))[::5]:
+        assert frame.obs.cost == pytest.approx(model.cost(frame.gamma, frame.beta), abs=1e-12)
+        assert np.isfinite(frame.grad_norm) and frame.grad_norm >= 0

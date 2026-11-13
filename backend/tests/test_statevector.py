@@ -9,6 +9,7 @@ from qaoa.statevector import (
     apply_mixer,
     cost_vector,
     expectation,
+    landscape,
     plus_state,
     qaoa_state,
 )
@@ -90,3 +91,48 @@ def test_regular3_p1_landscape_max() -> None:
     fine_b = np.linspace(betas[max(j - 1, 0)], betas[min(j + 1, len(betas) - 1)], 41)
     best = max(ratio(a, b) for a in fine_g for b in fine_b)
     assert abs(best - 0.6924) < 2e-3, best
+
+
+# --- the p = 1 landscape (stretch): <C> over a whole (gamma, beta) grid at once
+
+
+def test_landscape_matches_point_by_point_simulation() -> None:
+    g = make_graph("wan", 12, seed=3, weighted=True)
+    c = cost_vector(g)
+    gammas = np.array([0.0, 0.4, 1.3, 2.9])
+    betas = np.array([0.0, 0.2, 0.7, 1.5, 1.57])
+    surface = landscape(c, g.n, gammas, betas)
+    assert surface.shape == (4, 5)
+    for i, gamma in enumerate(gammas):
+        for j, beta in enumerate(betas):
+            want = expectation(qaoa_state(c, g.n, [gamma], [beta]), c)
+            assert abs(surface[i, j] - want) < 1e-10, (gamma, beta)
+
+
+def test_landscape_single_edge_is_the_closed_form() -> None:
+    c = cost_vector(Graph(n=2, edges=((0, 1, 1.0),), kind="custom", seed=0))
+    gammas = np.linspace(0, np.pi, 33)
+    betas = np.linspace(0, np.pi / 2, 17)
+    want = 0.5 + 0.5 * np.sin(gammas)[:, None] * np.sin(4 * betas)[None, :]
+    np.testing.assert_allclose(landscape(c, 2, gammas, betas), want, atol=1e-12)
+
+
+def test_landscape_has_the_symmetries_the_page_folds_the_path_with() -> None:
+    # beta has period pi / 2, and (gamma, beta) -> (2 pi - gamma, pi / 2 - beta) changes
+    # nothing when the weights are integers, so [0, pi] x [0, pi / 2] is the whole surface
+    g = make_graph("regular3", 8, seed=1, weighted=True)
+    c = cost_vector(g)
+    gammas = np.array([0.3, 1.1, 2.6])
+    betas = np.array([0.1, 0.6, 1.2])
+    surface = landscape(c, g.n, gammas, betas)
+    np.testing.assert_allclose(landscape(c, g.n, gammas, betas + np.pi / 2), surface, atol=1e-10)
+    mirrored = landscape(c, g.n, 2 * np.pi - gammas, np.pi / 2 - betas)
+    np.testing.assert_allclose(mirrored, surface, atol=1e-10)
+
+
+def test_landscape_finds_the_regular3_optimum() -> None:
+    g = make_graph("ring", 8, seed=0)  # a ring is 2-regular: its p = 1 optimum is 3/4
+    c = cost_vector(g)
+    surface = landscape(c, g.n, np.linspace(0, np.pi, 64), np.linspace(0, np.pi / 2, 64))
+    assert abs(surface.max() / len(g.edges) - 0.75) < 2e-3
+    assert surface.min() >= -1e-12 and surface.max() <= len(g.edges)

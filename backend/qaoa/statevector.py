@@ -77,3 +77,26 @@ def qaoa_state(
 def expectation(psi: NDArray[np.complex128], c: NDArray[np.float64]) -> float:
     """<C> = sum_k |psi_k|^2 c_k."""
     return float(np.dot(psi.real**2 + psi.imag**2, c))
+
+
+def landscape(
+    c: NDArray[np.float64], n: int, gammas_grid: ArrayLike, betas_grid: ArrayLike
+) -> NDArray[np.float64]:
+    """<C> at p = 1 for every (gamma, beta) pair, shape (len(gammas_grid), len(betas_grid)).
+
+    All gammas are carried as one batch of states, and the loop is over beta: the full
+    grid as one array would be 64 x 64 x 2**n amplitudes, 4 GB at n = 16.
+    """
+    gammas = np.asarray(gammas_grid, dtype=np.float64)
+    betas = np.asarray(betas_grid, dtype=np.float64)
+    after_cost = plus_state(n)[None, :] * np.exp(-1j * gammas[:, None] * c[None, :])
+    batch = (gammas.size, *(2,) * n)
+    surface = np.empty((gammas.size, betas.size))
+    for j, beta in enumerate(betas):
+        cos, sin = np.cos(beta), np.sin(beta)
+        psi = after_cost.reshape(batch)
+        for axis in range(1, n + 1):  # axis 0 is the batch of gammas
+            psi = cos * psi - 1j * sin * np.flip(psi, axis=axis)
+        psi = psi.reshape(gammas.size, -1)
+        surface[:, j] = (psi.real**2 + psi.imag**2) @ c
+    return surface

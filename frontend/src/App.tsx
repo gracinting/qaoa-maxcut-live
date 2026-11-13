@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ChartPanel } from './hud/ChartPanel'
 import { ConnectDialog } from './hud/ConnectDialog'
 import { ControlsPanel } from './hud/ControlsPanel'
+import { Drawer } from './hud/Drawer'
 import './hud/hud.css'
 import { useStageFocus } from './hud/hooks'
 import { StatsPanel } from './hud/StatsPanel'
@@ -23,20 +24,25 @@ export default function App() {
   const [index, setIndex] = useState<RunIndex | null>(null)
   const [runId, setRunId] = useState<string | null>(null)
   const [connecting, setConnecting] = useState(false)
+  const [drawerOpen, setDrawerOpen] = useState(false)
   useKeyboard(controller)
-  const focusY = useStageFocus()
+  const focus = useStageFocus()
 
   const playRecording = useCallback(
-    (list: RunIndex, id: string, autoplay = true) => {
+    (list: RunIndex, id: string, autoplay = true, step: number | null = null) => {
       const run = list.runs.find((candidate) => candidate.id === id) ?? list.runs[0]
       setRunId(run.id)
-      void controller.openReplay(runUrl(run), { autoplay })
+      // a linked step is shown and held; otherwise the run plays from the start
+      void controller.openReplay(runUrl(run), { autoplay: autoplay && step === null }).then(() => {
+        if (step !== null) controller.seek(step)
+      })
     },
     [controller],
   )
 
   // Replay is the default source: load the list of recordings and play one. The URL may
-  // name the run, set the speed, or ask it to wait: ?run=<id>&speed=30&autoplay=0
+  // name the run and a step to open on, set the speed, or ask it to wait:
+  // ?run=<id>&step=97&speed=30&autoplay=0
   useEffect(() => {
     let current = true
     if (params.speed !== null) runStore.getState().setSpeed(params.speed)
@@ -44,7 +50,7 @@ export default function App() {
       .then((list) => {
         if (!current) return
         setIndex(list)
-        playRecording(list, params.run ?? list.default, params.autoplay)
+        playRecording(list, params.run ?? list.default, params.autoplay, params.step)
       })
       .catch((error: unknown) => {
         if (!current) return
@@ -67,7 +73,7 @@ export default function App() {
 
   return (
     <main className={minimal ? 'app app--min' : 'app'}>
-      <Stage focusY={focusY} grain={params.grain} />
+      <Stage focus={focus} grain={params.grain} />
       <div className="hud">
         <TitlePanel />
         <StatsPanel />
@@ -79,7 +85,18 @@ export default function App() {
             runId={runId}
             onPickRun={(id) => index !== null && playRecording(index, id)}
             onPickSource={pickSource}
+            drawerOpen={drawerOpen}
+            onToggleDrawer={() => {
+              setDrawerOpen((open) => !open)
+            }}
+            onReplayRecording={() => {
+              setRunId(null) // not one of the listed recordings
+              void controller.replayRecording()
+            }}
           />
+        )}
+        {!minimal && drawerOpen && (
+          <Drawer controller={controller} runId={runId} theme={params.theme} />
         )}
       </div>
       <ConnectDialog
@@ -91,7 +108,7 @@ export default function App() {
         }}
         onConnect={(socketUrl) => {
           setConnecting(false)
-          void controller.openLive(socketUrl)
+          void controller.openLive(socketUrl, params.wire)
         }}
       />
     </main>

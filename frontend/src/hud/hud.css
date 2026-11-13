@@ -6,10 +6,10 @@
   inset: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-areas:
     'title stats'
-    '. .'
+    '. drawer'
     'chart controls';
   gap: 16px;
   padding: 16px;
@@ -348,6 +348,15 @@
   flex: none;
 }
 
+.details-toggle {
+  margin-left: auto;
+}
+
+.details-toggle[aria-expanded='true'] {
+  background: var(--surface);
+  border-color: var(--text-2);
+}
+
 .segmented button {
   padding: 0 11px;
   color: var(--text-2);
@@ -376,8 +385,28 @@
   min-width: 0;
 }
 
-.field--wide {
-  flex: 1 0 100%; /* a row of its own */
+.field--half {
+  flex: 1 1 40%;
+}
+
+.row-break {
+  flex-basis: 100%;
+  height: 0;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  color: var(--text-2);
+}
+
+.check input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--part-a);
 }
 
 .field input,
@@ -409,6 +438,13 @@
 
 .status--trouble {
   color: var(--part-b);
+}
+
+.status--action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .hint {
@@ -484,6 +520,11 @@
     order: 9;
     width: 100%;
     margin-top: auto;
+  }
+
+  .panel--drawer {
+    width: 100%;
+    max-height: 38vh;
   }
 
   .panel--chart .figure {
@@ -583,4 +624,148 @@
 .app--min .lede,
 .app--min .hint {
   display: none;
+}
+
+/* ---------------------------------------------------------------- drawer
+   Optional detail, opened from the controls: where in the run, which cuts, the landscape. */
+
+.panel--drawer {
+  grid-area: drawer;
+  justify-self: end;
+  align-self: end;
+  display: grid;
+  gap: 14px;
+  width: min(100%, 372px);
+  max-height: 100%;
+  overflow-y: auto;
+  animation-delay: 0ms;
+}
+
+.drawer__section {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--hairline);
+}
+
+.drawer__empty,
+.drawer__note {
+  margin: 0;
+  color: var(--text-2);
+}
+
+.drawer__note {
+  font-size: var(--size-micro);
+}
+
+.scrub {
+  display: grid;
+  gap: 6px;
+}
+
+.scrub__value,
+.cut__figure {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.scrub input {
+  width: 100%;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--part-a);
+}
+
+.cuts {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cut {
+  display: grid;
+  grid-template-columns: auto minmax(24px, 1fr) 46px 62px;
+  align-items: center;
+  gap: 10px;
+}
+
+.bits {
+  display: flex;
+  gap: 2px;
+}
+
+.bit {
+  width: 6px;
+  height: 12px;
+  border-radius: 1px;
+}
+
+.bit--a {
+  background: var(--part-a);
+}
+
+.bit--b {
+  background: var(--part-b);
+}
+
+.cut__bar {
+  height: 4px;
+  background: var(--hairline);
+}
+
+.cut__bar span {
+  display: block;
+  height: 100%;
+  background: var(--text-2);
+}
+
+.cut--best .cut__bar span {
+  background: var(--text);
+}
+
+.cut__figure {
+  font-size: 12px;
+  text-align: right;
+}
+
+.cut:not(.cut--best) .cut__size {
+  color: var(--text-2);
+}
+
+.heat__plot {
+  position: relative;
+  aspect-ratio: 2 / 1;
+  border: 1px solid var(--hairline);
+}
+
+.heat__plot canvas,
+.heat__plot svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.heat__path {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.heat__head {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 7;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.drawer__copy {
+  justify-self: start;
 }

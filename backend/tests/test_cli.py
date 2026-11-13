@@ -44,3 +44,27 @@ def test_limits_enforced(capsys: pytest.CaptureFixture) -> None:
         main(["run", "--kind", "ring", "--n", "17", "--p", "2", "--out", "x.json"])
     with pytest.raises(SystemExit):
         main(["run", "--kind", "ring", "--n", "8", "--p", "5", "--out", "x.json"])
+
+
+def test_landscape_adds_the_surface_to_a_run_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    out = tmp_path / "ring-8-p1-s3.json"
+    run_args = ["run", "--kind", "ring", "--n", "8", "--p", "1", "--steps", "5", "--seed", "3"]
+    assert main([*run_args, "--out", str(out)]) == 0
+    capsys.readouterr()
+    assert main(["landscape", str(out), "--size", "24"]) == 0
+    surface = json.loads(out.read_text())["meta"]["landscape"]
+    assert len(surface["cost"]) == 24 and len(surface["cost"][0]) == 24
+    printed = capsys.readouterr().out
+    assert "24 x 24" in printed and "ring-8-p1-s3" in printed
+
+
+def test_landscape_refuses_a_deeper_run(tmp_path: Path, capsys: pytest.CaptureFixture) -> None:
+    out = tmp_path / "run.json"
+    assert (
+        main(["run", "--kind", "ring", "--n", "8", "--p", "2", "--steps", "3", "--out", str(out)])
+        == 0
+    )
+    assert main(["landscape", str(out)]) == 2
+    assert "p = 1" in capsys.readouterr().err

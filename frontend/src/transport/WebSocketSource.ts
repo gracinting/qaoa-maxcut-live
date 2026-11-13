@@ -1,5 +1,6 @@
+import { decode } from '@msgpack/msgpack'
 import { isServerMessage } from './messages'
-import type { ClientMessage } from './protocol.gen'
+import { SUBPROTOCOLS, type ClientMessage } from './protocol.gen'
 import type { RunListener, RunSource, StartRequest } from './RunSource'
 
 export type ConnectionStatus = 'connecting' | 'open' | 'reconnecting' | 'closed'
@@ -10,8 +11,13 @@ export interface WebSocketSourceOptions {
   /** Delay before the first reconnect attempt; it doubles per failure up to `maxReconnectMs`. */
   reconnectMs?: number
   maxReconnectMs?: number
-  /** Defaults to `new WebSocket(url)`. Tests pass a fake. */
-  createSocket?: (url: string) => WebSocket
+  /**
+   * `msgpack` asks the server for binary frames by offering that subprotocol. The server
+   * may still answer in JSON, and both are read. Requests are always sent as JSON.
+   */
+  format?: 'json' | 'msgpack'
+  /** Defaults to `new WebSocket(url, protocols)`. Tests pass a fake. */
+  createSocket?: (url: string, protocols: string[]) => WebSocket
   onStatus?: (status: ConnectionStatus) => void
 }
 
@@ -32,7 +38,8 @@ export class WebSocketSource implements RunSource {
   private readonly pingMs: number
   private readonly reconnectMs: number
   private readonly maxReconnectMs: number
-  private readonly createSocket: (url: string) => WebSocket
+  private readonly protocols: string[]
+  private readonly createSocket: (url: string, protocols: string[]) => WebSocket
   private readonly onStatus: (status: ConnectionStatus) => void
   private readonly listeners = new Set<RunListener>()
   private socket: WebSocket | null = null
@@ -47,7 +54,9 @@ export class WebSocketSource implements RunSource {
     this.pingMs = options.pingMs ?? 15_000
     this.reconnectMs = options.reconnectMs ?? 500
     this.maxReconnectMs = options.maxReconnectMs ?? 8_000
-    this.createSocket = options.createSocket ?? ((target) => new WebSocket(target))
+    this.protocols = options.format === 'msgpack' ? [SUBPROTOCOLS.msgpack, SUBPROTOCOLS.json] : []
+    this.createSocket =
+      options.createSocket ?? ((target, protocols) => new WebSocket(target, protocols))
     this.onStatus = options.onStatus ?? (() => undefined)
     this.retryDelay = this.reconnectMs
   }
@@ -105,7 +114,8 @@ export class WebSocketSource implements RunSource {
 
   /** `settle` is given for the first attempt only: later attempts retry instead of failing. */
   private open(resolve?: () => void, reject?: (reason: Error) => void): void {
-    const socket = this.createSocket(this.url)
+    const socket = this.createSocket(this.url, this.protocols)
+    socket.binaryType = 'arraybuffer'
     this.socket = socket
     socket.onopen = () => {
       this.retryDelay = this.reconnectMs
@@ -158,10 +168,11 @@ export class WebSocketSource implements RunSource {
   }
 
   private receive(data: unknown): void {
-    if (typeof data !== 'string') return
     let parsed: unknown
     try {
-      parsed = JSON.parse(data)
+      if (typeof data === 'string') parsed = JSON.parse(data)
+      else if (ArrayBuffer.isView(data)) parsed = decode(data)
+      else parsed = decode(new Uint8Array(data as ArrayBuffer))
     } catch {
       return
     }

@@ -75,14 +75,18 @@ record: ## Write one run file: make record KIND=regular3 N=14 P=3 SEED=20 LR=0.0
 	uv run qaoa run --kind $(KIND) --n $(N) --p $(P) --steps $(STEPS) --init $(INIT) \
 		--seed $(SEED) --lr $(LR) --out $(RUNS)/$(RUN_ID).json
 
-# The three runs listed in $(RUNS)/index.json. Seeds and learning rates were picked from
+# The five runs listed in $(RUNS)/index.json. Seeds and learning rates were picked from
 # `qaoa sweep` output; docs/DECISIONS.md (Phase 5) has the reasoning.
-showcase: ## Re-record the three showcase runs the page plays
+showcase: ## Re-record the five showcase runs the page plays
 	uv run qaoa run --kind wan --n 12 --p 3 --seed 29 --lr 0.015 --out $(RUNS)/wan-12-p3-s29.json
 	uv run qaoa run --kind regular3 --n 14 --p 3 --seed 20 --lr 0.02 \
 		--out $(RUNS)/regular3-14-p3-s20.json
 	uv run qaoa run --kind small_world --n 16 --p 2 --seed 5 --lr 0.02 \
 		--out $(RUNS)/small_world-16-p2-s5.json
+	uv run qaoa run --kind wan --n 12 --p 3 --seed 29 --optimizer spsa \
+		--out $(RUNS)/wan-12-p3-s29-spsa.json
+	uv run qaoa run --kind wan --n 12 --p 1 --seed 29 --lr 0.01 --out $(RUNS)/wan-12-p1-s29.json
+	uv run qaoa landscape $(RUNS)/wan-12-p1-s29.json
 
 types: ## Regenerate docs/PROTOCOL.md, the TypeScript protocol types and the replay fixtures
 	uv run python -m server.codegen

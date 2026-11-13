@@ -10,6 +10,7 @@ import {
   type Frame,
   type GraphKind,
   type HelloMessage,
+  type OptimizerSpec,
   type RunMessage,
 } from '../transport'
 
@@ -18,12 +19,15 @@ export type SourceKind = 'replay' | 'live'
 /** A replay file counts as `open` once it has loaded. */
 export type Connection = ConnectionStatus | 'idle' | 'failed'
 
-/** What the "new graph" control chooses for a live run. */
-export interface GraphChoice {
+/** What the controls choose for the next live run. */
+export interface RunChoice {
   kind: GraphKind
   n: number
   seed: number
   p: number
+  optimizer: OptimizerSpec['name']
+  /** Ask the server to keep the run as a file. */
+  record: boolean
 }
 
 export interface RunState {
@@ -41,7 +45,7 @@ export interface RunState {
   /** A problem on this side of the wire: a file that did not load, a lost connection. */
   problem: string | null
   connection: Connection
-  graph: GraphChoice
+  choice: RunChoice
   /** Counts runs, so a restart of the same run id still reads as a new run. */
   runSeq: number
 
@@ -52,14 +56,21 @@ export interface RunState {
   setSource(kind: SourceKind): void
   setConnection(connection: Connection): void
   setProblem(problem: string | null): void
-  setGraph(graph: GraphChoice): void
+  setChoice(choice: RunChoice): void
 }
 
 export type RunStore = StoreApi<RunState>
 
 const EMPTY_RUN = { hello: null, frames: [], cursor: -1, playing: false, done: null, error: null }
 
-export const DEFAULT_GRAPH: GraphChoice = { kind: 'wan', n: 12, seed: 7, p: 3 }
+export const DEFAULT_CHOICE: RunChoice = {
+  kind: 'wan',
+  n: 12,
+  seed: 7,
+  p: 3,
+  optimizer: 'adam',
+  record: false,
+}
 
 export function clampSpeed(stepsPerSecond: number): number {
   const { min, max } = LIMITS.steps_per_s
@@ -73,7 +84,7 @@ export function createRunStore(): RunStore {
     sourceKind: 'replay',
     problem: null,
     connection: 'idle',
-    graph: DEFAULT_GRAPH,
+    choice: DEFAULT_CHOICE,
     runSeq: 0,
 
     receive: (msg) => {
@@ -116,8 +127,8 @@ export function createRunStore(): RunStore {
     setProblem: (problem) => {
       set({ problem })
     },
-    setGraph: (graph) => {
-      set({ graph })
+    setChoice: (choice) => {
+      set({ choice })
     },
   }))
 }

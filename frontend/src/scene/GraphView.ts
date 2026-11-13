@@ -43,11 +43,12 @@ const easing = (perFrame: number, delta: number) =>
   1 - Math.pow(1 - perFrame, delta * SIMULATION_HZ)
 
 /**
- * The scene is blended in linear light and converted for the display afterwards, so an
- * opacity of 0.12 would be seen as about 0.38. This is the value to blend with for an
- * opacity to be seen as given.
+ * The scene is blended in linear light and converted for the display afterwards, so on a
+ * dark stage an opacity of 0.12 would be seen as about 0.38. This is the value to blend
+ * with there for an opacity to be seen as given. On a light stage the plain value is
+ * already close, because the eye compresses differences between bright tones.
  */
-const shown = (opacity: number) => Math.pow(opacity, 2.2)
+const shownOnDark = (opacity: number) => Math.pow(opacity, 2.2)
 
 const smoothstep = (lo: number, hi: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - lo) / (hi - lo)))
@@ -89,6 +90,7 @@ export class GraphView {
   private readonly edgeColors: InstancedInterleavedBuffer
   private readonly cutMaterials: ReturnType<typeof createCutMaterials>
   private readonly planeGeometry = new PlaneGeometry(CUT_PLANE_SIZE, CUT_PLANE_SIZE)
+  private readonly shown: (opacity: number) => number
 
   // what is on screen, trailing the simulation and the streamed values
   private readonly positions: Float32Array
@@ -109,10 +111,11 @@ export class GraphView {
     const { n, edges } = hello.graph
     this.hello = hello
     this.tokens = tokens
+    this.shown = tokens.blend === 'add' ? shownOnDark : (opacity) => opacity
     this.layout = createLayout(n, edges, hello.run_id)
 
     this.nodes = new InstancedMesh(new IcosahedronGeometry(1, 3), createNodeMaterial(), n)
-    this.glow = new InstancedBufferAttribute(new Float32Array(n).fill(glowFor(0)), 1)
+    this.glow = new InstancedBufferAttribute(new Float32Array(n).fill(glowFor(0) * tokens.glow), 1)
     this.nodes.geometry.setAttribute('instanceGlow', this.glow)
     this.nodes.setColorAt(0, tokens.background) // allocates the per-instance colours
     this.nodes.frustumCulled = false // instance bounds change every frame
@@ -122,7 +125,7 @@ export class GraphView {
     geometry.setColors(new Float32Array(edges.length * 6))
     this.widths = new InstancedBufferAttribute(new Float32Array(edges.length).fill(1), 1)
     geometry.setAttribute('instanceWidth', this.widths)
-    this.edges = new LineSegments2(geometry, createEdgeMaterial())
+    this.edges = new LineSegments2(geometry, createEdgeMaterial(tokens.blend))
     this.edges.frustumCulled = false
     // setPositions and setColors each made one interleaved buffer; write into those from now on
     const buffer = (name: string) =>
@@ -159,6 +162,17 @@ export class GraphView {
     return [this.colors[i * 3], this.colors[i * 3 + 1], this.colors[i * 3 + 2]]
   }
 
+  /** How strongly node i emits. */
+  glowOf(i: number): number {
+    return this.glow.array[i]
+  }
+
+  /** The colour edge e is composed with at its first end: its opacity is folded in. */
+  edgeColor(e: number): Triple {
+    const colors = this.edgeColors.array
+    return [colors[e * 6], colors[e * 6 + 1], colors[e * 6 + 2]]
+  }
+
   /** Advance by `delta` seconds toward what the store shows. Call once per rendered frame. */
   update(delta: number, state: RunState | null): void {
     const frame = state !== null && state.hello === this.hello ? currentFrame(state) : null
@@ -186,8 +200,8 @@ export class GraphView {
 
     this.cutShown += ((collapsed ? 1 : 0) - this.cutShown) * easing(CUT_EASE, delta)
     this.cutPlane.visible = this.cutShown > 0.01
-    this.cutMaterials.fill.opacity = shown(CUT_PLANE_OPACITY) * this.cutShown
-    this.cutMaterials.outline.opacity = shown(CUT_OUTLINE_OPACITY) * this.cutShown
+    this.cutMaterials.fill.opacity = this.shown(CUT_PLANE_OPACITY) * this.cutShown
+    this.cutMaterials.outline.opacity = this.shown(CUT_OUTLINE_OPACITY) * this.cutShown
   }
 
   dispose(): void {
@@ -238,7 +252,7 @@ export class GraphView {
       matrix[m + 15] = 1
 
       this.colors.set(mixColor(this.sides[i], this.tokens.palette, rgb), p)
-      this.glow.array[i] = glowFor(this.sides[i])
+      this.glow.array[i] = glowFor(this.sides[i]) * this.tokens.glow
     })
     this.nodes.instanceMatrix.needsUpdate = true
     this.glow.needsUpdate = true
@@ -260,16 +274,18 @@ export class GraphView {
     this.hello.graph.edges.forEach(([i, j], e) => {
       this.cuts[e] += (this.targetCuts[e] - this.cuts[e]) * blend
       const cut = this.cuts[e]
-      const opacity = shown(0.12 + 0.78 * cut)
+      const opacity = this.shown(0.12 + 0.78 * cut)
       const tint = smoothstep(0.5, 0.7, cut)
+      // what a fully transparent edge leaves the stage as: add nothing, or multiply by one
+      const clear = this.tokens.blend === 'add' ? 0 : 1
       const o = e * 6
       for (let c = 0; c < 3; c++) {
         positions[o + c] = this.positions[i * 3 + c]
         positions[o + 3 + c] = this.positions[j * 3 + c]
-        const from = this.colors[i * 3 + c]
-        const to = this.colors[j * 3 + c]
-        colors[o + c] = (neutral[c] + (from - neutral[c]) * tint) * opacity
-        colors[o + 3 + c] = (neutral[c] + (to - neutral[c]) * tint) * opacity
+        const from = neutral[c] + (this.colors[i * 3 + c] - neutral[c]) * tint
+        const to = neutral[c] + (this.colors[j * 3 + c] - neutral[c]) * tint
+        colors[o + c] = clear + (from - clear) * opacity
+        colors[o + 3 + c] = clear + (to - clear) * opacity
       }
       this.widths.array[e] = 1 + 1.5 * cut
     })

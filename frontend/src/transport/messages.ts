@@ -44,6 +44,8 @@ export function helloFromMeta(meta: RunFileMeta): HelloMessage {
     c_max: meta.c_max,
     n_optimal: meta.n_optimal,
     optimal: meta.optimal,
+    // a one-layer recording may carry its cost surface; a live run never does
+    ...(meta.landscape == null ? {} : { landscape: meta.landscape }),
   }
 }
 

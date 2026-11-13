@@ -39,8 +39,9 @@ The information lives in the pairs: whether two nodes agree, not which side eith
 - A statevector simulator in under 80 lines of NumPy, checked against a closed-form result, a known optimum, and PennyLane.
 - An optimizer written as a generator, so the same code feeds a live socket and a recorded file.
 - A wire protocol whose documentation, TypeScript types and test fixtures are generated from one set of Python models.
-- A React and three.js page with instanced nodes, per-edge line widths and a force layout, in 322 kB of gzipped JavaScript.
-- 402 tests across the two halves.
+- A React and three.js page with instanced nodes, per-edge line widths and a force layout, in 331 kB of gzipped JavaScript.
+- A second optimizer that steers by sampled measurements, as hardware would, next to the exact one.
+- 484 tests across the two halves.
 
 ### What it does not claim
 

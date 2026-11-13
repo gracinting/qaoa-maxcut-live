@@ -9,16 +9,20 @@ import {
   type RunSource,
   type StartRequest,
 } from '../transport'
-import { clampSpeed, type GraphChoice, type RunStore } from './store'
+import { clampSpeed, type RunChoice, type RunStore } from './store'
 
 export interface SourceFactories {
   replay(url: string): RunSource
-  live(url: string, onStatus: (status: ConnectionStatus) => void): RunSource
+  live(
+    url: string,
+    onStatus: (status: ConnectionStatus) => void,
+    format: 'json' | 'msgpack',
+  ): RunSource
 }
 
 const defaultFactories: SourceFactories = {
   replay: (url) => new ReplaySource(url),
-  live: (url, onStatus) => new WebSocketSource(url, { onStatus }),
+  live: (url, onStatus, format) => new WebSocketSource(url, { onStatus, format }),
 }
 
 /** Where the run is, as the source sees it. The store's `playing` is what the page shows. */
@@ -34,6 +38,7 @@ export class RunController {
   private phase: Phase = 'idle'
   private pauseAfterNextFrame = false
   private startAfterDone = false
+  private liveUrl: string | null = null
 
   constructor(store: RunStore, factories: Partial<SourceFactories> = {}) {
     this.store = store
@@ -55,13 +60,12 @@ export class RunController {
   }
 
   /** Connect to a backend. The run starts when the user presses play. */
-  async openLive(url: string): Promise<void> {
-    const source = this.attach(
-      'live',
-      this.factories.live(url, (status) => {
-        if (this.source === source) this.onStatus(status)
-      }),
-    )
+  async openLive(url: string, format: 'json' | 'msgpack' = 'json'): Promise<void> {
+    this.liveUrl = url
+    const onStatus = (status: ConnectionStatus) => {
+      if (this.source === source) this.onStatus(status)
+    }
+    const source = this.attach('live', this.factories.live(url, onStatus, format))
     try {
       await source.connect()
     } catch (error) {
@@ -101,19 +105,23 @@ export class RunController {
   step(direction: 1 | -1): void {
     const source = this.source
     if (source === null) return
-    if (source.seek === undefined) {
-      this.stepLive(direction)
-      return
-    }
-    if (this.phase === 'idle') {
-      if (direction === 1 && this.start()) this.pause() // frame 0 arrives with the start
-      return
-    }
-    const { cursor, frames, hello } = this.store.getState()
-    const target = cursor + direction
-    // one past what has been played is the next recorded frame; further would leave a gap
-    if (target < 0 || target > Math.min(frames.length, hello?.optimizer.steps ?? 0)) return
+    if (source.seek === undefined) this.stepLive(direction)
+    else if (this.phase === 'idle') this.seek(0)
+    else this.seek(this.store.getState().cursor + direction)
+  }
+
+  /** Replay only: show any step of the recording and hold there. */
+  seek(step: number): void {
+    if (this.source?.seek === undefined) return
+    if (this.phase === 'idle' && !this.start()) return // frame 0 arrives with the start
     if (this.phase === 'running') this.pause()
+    const { frames, hello } = this.store.getState()
+    const target = Math.min(hello?.optimizer.steps ?? 0, Math.max(0, Math.round(step) || 0))
+    // A replay hands over one frame per seek. Ask for every frame not seen yet on the way,
+    // in order, so the store's frames never have a gap.
+    for (let unseen = frames.length; unseen < target; unseen++) {
+      this.send((replay) => replay.seek?.(unseen))
+    }
     if (this.send((replay) => replay.seek?.(target)) && this.phase === 'done') {
       this.phase = 'paused' // the source rewound into a paused run
     }
@@ -128,14 +136,29 @@ export class RunController {
   }
 
   /** Live only: run a different graph, ending the current run first if there is one. */
-  newRun(choice: GraphChoice): void {
-    this.store.getState().setGraph(choice)
+  newRun(choice: RunChoice): void {
+    this.store.getState().setChoice(choice)
     if (this.source === null || !this.source.capabilities.live) return
     if (this.phase === 'running' || this.phase === 'paused') {
       this.startAfterDone = this.send((source) => source.stop())
     } else {
       this.start()
     }
+  }
+
+  /** Where the server keeps the run that just ended, if it was asked to record it. */
+  recordingUrl(): string | null {
+    const recorded = this.store.getState().done?.recorded
+    if (recorded == null || this.liveUrl === null) return null
+    const server = new URL(this.liveUrl)
+    server.protocol = server.protocol === 'wss:' ? 'https:' : 'http:'
+    return new URL(recorded, server).href
+  }
+
+  /** Play back the run the server just recorded, from the server. */
+  async replayRecording(): Promise<void> {
+    const url = this.recordingUrl()
+    if (url !== null) await this.openReplay(url, { autoplay: true })
   }
 
   close(): void {
@@ -205,20 +228,21 @@ export class RunController {
     return this.send((source) => source.start(this.request()))
   }
 
-  /** A replay plays its file whatever the graph says; a live run uses all of it. */
+  /** A replay plays its file whatever this says; a live run uses all of it. */
   private request(): StartRequest {
-    const { graph, speed } = this.store.getState()
+    const { choice, speed } = this.store.getState()
     return {
-      graph: { kind: graph.kind, n: graph.n, seed: graph.seed },
-      p: graph.p,
+      graph: { kind: choice.kind, n: choice.n, seed: choice.seed },
+      p: choice.p,
       optimizer: {
-        name: 'adam',
+        name: choice.optimizer,
         lr: 0.05,
         steps: LIMITS.steps.default,
         init: 'random',
-        seed: graph.seed,
+        seed: choice.seed,
       },
       steps_per_s: speed,
+      ...(choice.record ? { record: true } : {}),
     }
   }
 

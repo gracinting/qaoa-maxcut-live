@@ -3,6 +3,7 @@
     uv run qaoa run --kind wan --n 12 --p 2 --steps 200 --init random --seed 7 \
         --out frontend/public/runs/wan-12-p2-s7.json
     uv run qaoa sweep --kind wan --n 12 --p 2 --seeds 0-63 --init random
+    uv run qaoa landscape frontend/public/runs/wan-12-p1-s29.json
 
 One --seed sets both the graph seed and the optimizer seed. The sweep prints, per
 seed, the start ratio, the final ratio, and the first step whose ratio exceeds
@@ -17,9 +18,9 @@ import time
 from pathlib import Path
 
 from .graphs import KINDS, MAX_NODES, make_graph
-from .optimize import MAX_STEPS, OptimizerConfig, run
+from .optimize import MAX_STEPS, OPTIMIZERS, OptimizerConfig, run
 from .qaoa import MAX_LAYERS, QAOAModel
-from .recorder import read_run, write_run
+from .recorder import LANDSCAPE_SIZE, add_landscape, read_run, write_run
 
 MAX_TOP_K = 32
 CROSS_RATIO = 0.9
@@ -38,6 +39,8 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.command == "run":
         return _run(args)
+    if args.command == "landscape":
+        return _landscape(args)
     return _sweep(args)
 
 
@@ -77,6 +80,22 @@ def _sweep(args: argparse.Namespace) -> int:
     return 0
 
 
+def _landscape(args: argparse.Namespace) -> int:
+    t0 = time.perf_counter()
+    try:
+        surface = add_landscape(args.file, size=args.size)
+    except (OSError, ValueError) as err:
+        print(f"qaoa landscape: {err}", file=sys.stderr)
+        return 2
+    meta, _ = read_run(args.file)
+    best = max(max(row) for row in surface.cost)
+    print(
+        f"{meta.run_id}: {args.size} x {args.size} landscape, best ratio on it "
+        f"{best / meta.c_max:.4f}, {time.perf_counter() - t0:.2f} s -> {args.file}"
+    )
+    return 0
+
+
 def _config(args: argparse.Namespace, seed: int) -> OptimizerConfig:
     return OptimizerConfig(
         name=args.optimizer, lr=args.lr, steps=args.steps, init=args.init, seed=seed
@@ -102,7 +121,7 @@ def _parser() -> argparse.ArgumentParser:
     common.add_argument("--p", type=_bounded(1, MAX_LAYERS), default=2)
     common.add_argument("--steps", type=_bounded(0, MAX_STEPS), default=200)
     common.add_argument("--init", choices=("random", "tqa"), default="random")
-    common.add_argument("--optimizer", choices=("adam", "gd"), default="adam")
+    common.add_argument("--optimizer", choices=OPTIMIZERS, default="adam")
     common.add_argument("--lr", type=float, default=0.05)
     common.add_argument("--weighted", action="store_true")
 
@@ -113,4 +132,8 @@ def _parser() -> argparse.ArgumentParser:
 
     sweep_p = sub.add_parser("sweep", parents=[common], help="score many seeds, write nothing")
     sweep_p.add_argument("--seeds", default="0-63")
+
+    land_p = sub.add_parser("landscape", help="add the p = 1 cost surface to a run file")
+    land_p.add_argument("file", type=Path)
+    land_p.add_argument("--size", type=_bounded(8, 128), default=LANDSCAPE_SIZE)
     return parser

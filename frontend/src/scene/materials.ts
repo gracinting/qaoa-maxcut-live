@@ -6,6 +6,7 @@ import {
   LineBasicMaterial,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  MultiplyBlending,
 } from 'three'
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js'
 import type { Palette, RGB } from './colors'
@@ -14,6 +15,15 @@ export interface SceneTokens {
   palette: Palette
   background: Color
   text: Color
+  /**
+   * How edges are composed onto the stage. A dark stage is lit: `add`. A light stage
+   * cannot be made brighter, so the light theme takes light away: `multiply`.
+   */
+  blend: 'add' | 'multiply'
+  /** Bloom intensity; 0 turns the effect off. */
+  bloom: number
+  /** Scales how strongly a certain node emits. */
+  glow: number
 }
 
 /**
@@ -27,6 +37,10 @@ export function readSceneTokens(): SceneTokens {
     return value === '' ? new Color() : new Color(value)
   }
   const rgb = (color: Color): RGB => [color.r, color.g, color.b]
+  const number = (name: string, fallback: number) => {
+    const value = style.getPropertyValue(name).trim()
+    return value === '' || Number.isNaN(Number(value)) ? fallback : Number(value)
+  }
   return {
     palette: {
       a: rgb(token('--part-a')),
@@ -35,6 +49,9 @@ export function readSceneTokens(): SceneTokens {
     },
     background: token('--bg'),
     text: token('--text'),
+    blend: style.getPropertyValue('--scene-blend').trim() === 'multiply' ? 'multiply' : 'add',
+    bloom: number('--scene-bloom', 0.5),
+    glow: number('--scene-glow', 1),
   }
 }
 
@@ -64,16 +81,17 @@ export function createNodeMaterial(): MeshStandardMaterial {
 
 /**
  * Edges are one LineSegments2. Its material has one width for every segment, so this patch
- * multiplies it by a per-segment `instanceWidth`. Blending is additive: against the dark
- * stage, a colour scaled by its opacity is that opacity, which gives per-edge opacity
- * without per-vertex alpha.
+ * multiplies it by a per-segment `instanceWidth`. There is no per-vertex alpha either, so
+ * an edge's opacity is folded into its colour: on a dark stage the colour is scaled toward
+ * black and added, on a light one it is scaled toward white and multiplied.
  */
-export function createEdgeMaterial(): LineMaterial {
+export function createEdgeMaterial(blend: SceneTokens['blend']): LineMaterial {
   const material = new LineMaterial({
     vertexColors: true,
     linewidth: 1,
     transparent: true,
-    blending: AdditiveBlending,
+    blending: blend === 'add' ? AdditiveBlending : MultiplyBlending,
+    premultipliedAlpha: blend === 'multiply', // three requires it for multiply
     depthWrite: false,
   })
   material.onBeforeCompile = (shader) => {

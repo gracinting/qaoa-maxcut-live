@@ -17,6 +17,13 @@
   --dur: 220ms;
 
   /* Type scale, from the Phase 4 type rules */
+  /* How the 3D scene is composed. A light page cannot be lit, so tokens.light.css
+     changes these: see readSceneTokens in scene/materials.ts. */
+  --scene-blend: add; /* edges add light to a dark stage, or `multiply` it away on a light one */
+  --scene-bloom: 0.5; /* bloom intensity; 0 is off */
+  --scene-glow: 1; /* scales how strongly a certain node emits */
+  color-scheme: dark;
+
   --size-micro: 11px;
   --size-body: 13px;
   --size-headline: 56px;

@@ -18,6 +18,18 @@
       "file": "small_world-16-p2-s5.json",
       "title": "Small world, 16 nodes",
       "caption": "The largest graph the simulator handles, at 65,536 amplitudes. Eleven different splits tie for best, so several nodes never pick a side."
+    },
+    {
+      "id": "wan-12-p3-s29-spsa",
+      "file": "wan-12-p3-s29-spsa.json",
+      "title": "Regional network, measured",
+      "caption": "The first run again, but the optimizer only sees the cost the way hardware reports it: as an average over 1,024 sampled outcomes."
+    },
+    {
+      "id": "wan-12-p1-s29",
+      "file": "wan-12-p1-s29.json",
+      "title": "One layer, with its landscape",
+      "caption": "One layer has only two angles, so its whole cost surface can be drawn. Open Details to watch the optimizer climb it."
     }
   ]
 }

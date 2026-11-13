@@ -4,11 +4,12 @@
                        |                          |
                        +---- last frame or stop --+--> done --start--> running
 
-A Session never touches the socket; it is handed a `send(text)` coroutine. Two
-tasks share it. The socket's receive loop calls `handle()` for each message and
-only flips flags and events. A driver task, created by `start`, owns the
-optimizer generator: it advances it in a worker thread, sends each frame, and
-sleeps out the rest of the step interval.
+A Session never touches the socket; it is handed a `send` coroutine and an
+encoder (JSON text, or msgpack bytes when the client asked for them). Two tasks
+share it. The socket's receive loop calls `handle()` for each message and only
+flips flags and events. A driver task, created by `start`, owns the optimizer
+generator: it advances it in a worker thread, sends each frame, and sleeps out
+the rest of the step interval.
 """
 
 import asyncio
@@ -16,8 +17,13 @@ import contextlib
 import json
 import logging
 from collections.abc import Awaitable, Callable, Iterator
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from enum import StrEnum
+from pathlib import Path
 from typing import Any
+
+import msgpack
 
 from qaoa.graphs import Graph, make_graph
 from qaoa.optimize import Frame, OptimizerConfig, run
@@ -28,6 +34,7 @@ from qaoa.recorder import (
     optimal_bitstrings,
     optimizer_record,
     run_id,
+    write_run,
 )
 
 from .protocol import (
@@ -45,8 +52,12 @@ from .protocol import (
 
 log = logging.getLogger("qaoa.session")
 
-Send = Callable[[str], Awaitable[None]]
+Message = dict[str, Any]
+Send = Callable[[Any], Awaitable[None]]
+Encode = Callable[[Message], str | bytes]
+
 MAX_CATCH_UP_S = 0.25  # how late a step may be and still keep its place in the schedule
+MAX_RECORDINGS = 200  # `record: true` is refused once the server holds this many files
 
 
 class State(StrEnum):
@@ -69,44 +80,69 @@ def build_graph(spec: GraphSpec) -> Graph:
         raise ProtocolError("bad_request", f"graph: {err}") from err
 
 
-def encode(kind: str, payload: dict[str, Any]) -> str:
-    """One message as compact JSON, envelope first. Run files use the same separators."""
-    return json.dumps({"v": PROTOCOL_VERSION, "type": kind, **payload}, separators=(",", ":"))
+def encode_json(message: Message) -> str:
+    """Compact JSON, with the separators run files use, so a frame is the same bytes in both."""
+    return json.dumps(message, separators=(",", ":"))
 
 
-def hello_text(graph: Graph, model: QAOAModel, cfg: OptimizerConfig) -> str:
-    return encode(
+def encode_msgpack(message: Message) -> bytes:
+    """The same message as msgpack. No smaller for this data (a rounded float is shorter
+    as text than as 8 bytes); it is here as a seam for clients that prefer binary."""
+    return msgpack.packb(message, use_bin_type=True)
+
+
+def decode_msgpack(data: bytes) -> str:
+    """A packed client message as the JSON text `parse_client_message` validates."""
+    try:
+        return json.dumps(msgpack.unpackb(data))
+    except Exception as err:  # msgpack raises several unrelated types for bad input
+        raise ProtocolError("bad_request", "the message is not valid msgpack") from err
+
+
+def message(kind: str, **payload: Any) -> Message:
+    """One message, envelope first."""
+    return {"v": PROTOCOL_VERSION, "type": kind, **payload}
+
+
+def hello_message(graph: Graph, model: QAOAModel, cfg: OptimizerConfig) -> Message:
+    return message(
         "hello",
-        {
-            "run_id": run_id(graph, model.p, cfg.seed),
-            "graph": graph_record(graph),
-            "p": model.p,
-            "optimizer": optimizer_record(cfg),
-            "c_max": model.c_max,
-            "n_optimal": model.n_optimal,
-            "optimal": optimal_bitstrings(model),
-        },
+        run_id=run_id(graph, model.p, cfg.seed),
+        graph=graph_record(graph),
+        p=model.p,
+        optimizer=optimizer_record(cfg),
+        c_max=model.c_max,
+        n_optimal=model.n_optimal,
+        optimal=optimal_bitstrings(model),
     )
 
 
-def best_of(record: dict[str, Any], c_max: float) -> dict[str, Any]:
+def best_of(record: Message, c_max: float) -> Message:
     """The best cut among a frame's `top` entries; the first of equals is the more probable."""
     bits, _, cut = max(record["top"], key=lambda entry: (entry[2], entry[1]))
     return {"bits": bits, "cut": cut, "ratio": cut / c_max}
 
 
-def done_text(last: dict[str, Any], c_max: float, wall_ms: int) -> str:
-    return encode("done", {"step": last["step"], "best": best_of(last, c_max), "wall_ms": wall_ms})
+@dataclass
+class _Run:
+    """What the driver needs to carry one run from frame 0 to `done`."""
 
-
-def error_text(code: str, message: str) -> str:
-    return encode("error", {"code": code, "message": message})
+    graph: Graph
+    model: QAOAModel
+    cfg: OptimizerConfig
+    frames: Iterator[Frame]
+    started: float  # loop time when `start` arrived
+    kept: list[Frame] | None  # every frame sent so far, when the run is being recorded
 
 
 class Session:
-    def __init__(self, send: Send) -> None:
+    def __init__(
+        self, send: Send, encode: Encode = encode_json, record_dir: Path | None = None
+    ) -> None:
         self.state = State.IDLE
         self._send = send
+        self._encode = encode
+        self._record_dir = record_dir
         self._send_lock = asyncio.Lock()  # the receive loop and the driver both send
         self._gone = False  # a send failed: the socket is closed
         self._task: asyncio.Task[None] | None = None
@@ -117,7 +153,7 @@ class Session:
         self._resumed.set()
 
     async def handle(self, raw: str | bytes) -> None:
-        """Process one client message. Never raises for anything the client did."""
+        """Process one client message, as JSON. Never raises for anything the client did."""
         try:
             await self._dispatch(parse_client_message(raw))
         except ProtocolError as err:
@@ -126,8 +162,8 @@ class Session:
             log.exception("failed to handle a message")
             await self.reject("internal", "the server failed; see its log")
 
-    async def reject(self, code: str, message: str) -> None:
-        await self._emit(error_text(code, message))
+    async def reject(self, code: str, text: str) -> None:
+        await self._emit(message("error", code=code, message=text))
 
     async def close(self) -> None:
         """The socket is gone: cancel the run."""
@@ -163,17 +199,29 @@ class Session:
                 self._speed = msg.steps_per_s
                 self._changed.set()
             case PingMessage():
-                await self._emit(encode("pong", {}))
+                await self._emit(message("pong"))
 
     def _require_run(self) -> None:
         if self.state not in (State.RUNNING, State.PAUSED):
             raise ProtocolError("bad_request", "no run is in progress")
 
+    def _require_room_to_record(self) -> None:
+        if self._record_dir is None:
+            raise ProtocolError("bad_request", "this server does not record runs")
+        held = sum(1 for _ in self._record_dir.glob("*.json")) if self._record_dir.is_dir() else 0
+        if held >= MAX_RECORDINGS:
+            raise ProtocolError(
+                "limit_exceeded",
+                f"the server already holds {held} recordings; start without `record`",
+            )
+
     async def _start(self, msg: StartMessage) -> None:
         if self.state in (State.RUNNING, State.PAUSED):
             raise ProtocolError("already_running", "a run is in progress; stop it first")
+        if msg.record:
+            self._require_room_to_record()
         loop = asyncio.get_running_loop()
-        t0 = loop.time()
+        started = loop.time()
         graph = build_graph(msg.graph)
         o = msg.optimizer
         cfg = OptimizerConfig(name=o.name, lr=o.lr, steps=o.steps, init=o.init, seed=o.seed)
@@ -187,21 +235,20 @@ class Session:
         self._resumed.set()
         self._changed.clear()
         self.state = State.RUNNING
-        await self._emit(hello_text(graph, model, cfg))
+        await self._emit(hello_message(graph, model, cfg))
         record = frame_record(first)
-        await self._emit(encode("frame", record))
-        self._task = asyncio.create_task(self._drive(frames, record, cfg.steps, model.c_max, t0))
+        await self._emit(message("frame", **record))
+        current = _Run(graph, model, cfg, frames, started, [first] if msg.record else None)
+        self._task = asyncio.create_task(self._drive(current, record))
 
     # --------------------------------------------------------------- driver
 
-    async def _drive(
-        self, frames: Iterator[Frame], last: dict[str, Any], steps: int, c_max: float, t0: float
-    ) -> None:
+    async def _drive(self, current: _Run, last: Message) -> None:
         """Send frames 1 to `steps`, then `done`. `last` is the last frame that was sent."""
         loop = asyncio.get_running_loop()
         due = loop.time()  # when the latest step was due; frame 0 has just been sent
         try:
-            while last["step"] < steps and not self._gone:
+            while last["step"] < current.cfg.steps and not self._gone:
                 await self._pace(due)
                 paused = not self._resumed.is_set()
                 if not await self._until_resumed():
@@ -213,7 +260,7 @@ class Session:
                 target = due + 1 / self._speed
                 now = loop.time()
                 due = now if paused or now - target > MAX_CATCH_UP_S else target
-                frame = await asyncio.to_thread(next, frames, None)
+                frame = await asyncio.to_thread(next, current.frames, None)
                 if frame is None:
                     break
                 held = not self._resumed.is_set()
@@ -222,15 +269,39 @@ class Session:
                 if held:
                     due = loop.time()  # pace from the resume, not from before the pause
                 last = frame_record(frame)
-                await self._emit(encode("frame", last))
+                if current.kept is not None:
+                    current.kept.append(frame)
+                await self._emit(message("frame", **last))
+
+            wall_ms = round((loop.time() - current.started) * 1000)
+            done = message(
+                "done", step=last["step"], best=best_of(last, current.model.c_max), wall_ms=wall_ms
+            )
+            if current.kept is not None and not self._gone:
+                done["recorded"] = await asyncio.to_thread(self._save, current, wall_ms)
             self.state = State.DONE
-            await self._emit(done_text(last, c_max, round((loop.time() - t0) * 1000)))
+            await self._emit(done)
         except asyncio.CancelledError:
             raise
         except Exception:
             log.exception("the run failed")
             self.state = State.DONE
             await self.reject("internal", "the run failed; see the server log")
+
+    def _save(self, current: _Run, wall_ms: int) -> str:
+        """Write the frames that were sent as a run file; returns its path under /runs/."""
+        assert self._record_dir is not None and current.kept is not None
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%f")[:-3]  # to the millisecond
+        name = f"{run_id(current.graph, current.model.p, current.cfg.seed)}-{stamp}.json"
+        write_run(
+            self._record_dir / name,
+            current.graph,
+            current.model,
+            current.cfg,
+            current.kept,
+            wall_ms=wall_ms,
+        )
+        return f"/runs/{name}"
 
     async def _until_resumed(self) -> bool:
         """Wait out a pause. False means the run was stopped."""
@@ -248,11 +319,11 @@ class Session:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._changed.wait(), remaining)
 
-    async def _emit(self, text: str) -> None:
+    async def _emit(self, msg: Message) -> None:
         if self._gone:
             return
         async with self._send_lock:
             try:
-                await self._send(text)
+                await self._send(self._encode(msg))
             except Exception:  # the peer left; the receive loop will close this session
                 self._gone = True

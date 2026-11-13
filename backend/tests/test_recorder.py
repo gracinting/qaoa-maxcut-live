@@ -9,7 +9,8 @@ import pytest
 from qaoa.graphs import make_graph
 from qaoa.optimize import OptimizerConfig, run
 from qaoa.qaoa import QAOAModel
-from qaoa.recorder import read_run, write_run
+from qaoa.recorder import Landscape, add_landscape, read_run, write_run
+from qaoa.statevector import cost_vector, expectation, qaoa_state
 
 FRAME_KEYS = [
     "step",
@@ -130,3 +131,69 @@ def test_unpinned_run_records_real_time(tmp_path: Path, monkeypatch: pytest.Monk
     *_, meta = record(tmp_path / "t.json", steps=30)
     assert meta.created.endswith("Z") and meta.created[:2] == "20"
     assert meta.wall_ms >= 0
+
+
+# --- the p = 1 landscape (stretch), stored under meta.landscape
+
+
+def test_a_run_file_has_no_landscape_until_one_is_added(tmp_path: Path) -> None:
+    *_, meta = record(tmp_path / "run.json", kind="ring", n=8, p=1)
+    assert meta.landscape is None
+    assert "landscape" not in json.loads((tmp_path / "run.json").read_text())["meta"]
+    assert read_run(tmp_path / "run.json")[0].landscape is None
+
+
+def test_add_landscape_writes_the_cost_surface(tmp_path: Path) -> None:
+    path = tmp_path / "run.json"
+    g, *_ = record(path, kind="ring", n=8, p=1)
+    frames_before = path.read_text().split('"frames":[', 1)[1]
+
+    added = add_landscape(path)
+    assert isinstance(added, Landscape)
+    doc = json.loads(path.read_text())
+    assert list(doc["meta"])[-1] == "landscape"
+    surface = doc["meta"]["landscape"]
+    assert surface["gamma"] == [0.0, 3.14159] and surface["beta"] == [0.0, 1.5708]
+    cost = np.array(surface["cost"])
+    assert cost.shape == (64, 64)
+    assert np.all(np.round(cost, 5) == cost)
+
+    # cost[i][j] is <C> at the i-th gamma and j-th beta of an evenly spaced grid
+    c = cost_vector(g)
+    gammas, betas = np.linspace(0, np.pi, 64), np.linspace(0, np.pi / 2, 64)
+    for i, j in [(0, 0), (5, 9), (20, 40), (63, 63), (31, 16)]:
+        want = expectation(qaoa_state(c, g.n, [gammas[i]], [betas[j]]), c)
+        assert abs(cost[i, j] - want) < 1e-5
+
+    assert path.read_text().split('"frames":[', 1)[1] == frames_before, "frames must not change"
+    meta, frames = read_run(path)
+    assert meta.landscape == added and len(frames) == 13
+
+
+def test_add_landscape_is_repeatable_and_takes_a_size(tmp_path: Path) -> None:
+    path = tmp_path / "run.json"
+    record(path, kind="ring", n=8, p=1)
+    add_landscape(path, size=16)
+    first = path.read_bytes()
+    assert np.array(json.loads(first)["meta"]["landscape"]["cost"]).shape == (16, 16)
+    add_landscape(path, size=16)
+    assert path.read_bytes() == first
+
+
+def test_add_landscape_needs_one_layer(tmp_path: Path) -> None:
+    path = tmp_path / "run.json"
+    record(path, p=2)
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="p = 1"):
+        add_landscape(path)
+    assert path.read_bytes() == before
+
+
+def test_write_run_takes_a_measured_wall_time(tmp_path: Path) -> None:
+    # the server times a run itself, pauses included, and hands the figure over
+    g = make_graph("ring", 6, seed=1)
+    model = QAOAModel(g, 1)
+    cfg = OptimizerConfig(steps=3, seed=1)
+    meta = write_run(tmp_path / "run.json", g, model, cfg, run(model, cfg), wall_ms=4321)
+    assert meta.wall_ms == 4321
+    assert json.loads((tmp_path / "run.json").read_text())["meta"]["wall_ms"] == 4321

@@ -28,7 +28,7 @@ This file is the project's Global contract and agent rules. It is loaded in ever
 | `make lint` | ruff check and format check; eslint, prettier check, `tsc -b` |
 | `make format` | Applies ruff and prettier fixes |
 | `make record` | Writes one run file with `qaoa run`; the defaults are the hero run |
-| `make showcase` | Re-records the three showcase runs listed in `frontend/public/runs/index.json` |
+| `make showcase` | Re-records the five showcase runs listed in `frontend/public/runs/index.json` |
 | `make types` | Regenerates `docs/PROTOCOL.md`, `frontend/src/transport/protocol.gen.ts` and the replay fixtures from `protocol.py` |
 | `make build` | Runs `make types`, then the production frontend build into `frontend/dist` |
 | `make media URL=...` | Records `media/` (three stills, `hero.mp4`, `hero.gif`) from a running copy of the page; needs Chrome and ffmpeg |
@@ -82,7 +82,7 @@ These were decided in the master prompt so that no session re-decides them.
 - Max-Cut is framed as network partitioning (two-channel frequency assignment), never as routing.
 - The engine is a from-scratch NumPy statevector simulator. Frameworks hide the intermediate state this project streams.
 - Transport is a live WebSocket plus a recorded replay behind one `RunSource` interface. The deployed page defaults to replay.
-- FastAPI serves the WebSocket. The optimizer loop is hand-written (Adam on exact gradients), not SciPy, because each step needs a hook.
+- FastAPI serves the WebSocket. The optimizer loop is hand-written (Adam on exact gradients), not SciPy, because each step needs a hook. `spsa`, added later, is the same loop on sampled costs.
 - The browser never computes quantum state. Everything it animates is a function of the streamed ⟨Z_i⟩ and ⟨Z_i Z_j⟩.
 
 ## Layout and ownership

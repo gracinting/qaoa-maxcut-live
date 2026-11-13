@@ -48,6 +48,8 @@ describe('App', () => {
     expect(screen.getByText('A test run.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument()
     expect(runStore.getState()).toMatchObject({ sourceKind: 'replay', playing: true })
+    // the label must name the slider itself, not the number shown beside it
+    expect(screen.getByRole('slider', { name: /Speed/ })).toHaveValue('12')
   })
 
   it('pauses and plays with the space bar, and steps with the arrow keys', async () => {
@@ -95,6 +97,31 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByLabelText('Socket address')).not.toBeInTheDocument()
     expect(runStore.getState().sourceKind).toBe('replay')
+  })
+
+  it('opens on a linked step and holds there', async () => {
+    serve({ 'runs/index.json': index, 'runs/fixture.json': run })
+    window.history.replaceState(null, '', '/?run=fixture&step=9')
+    render(<App />)
+    expect(await screen.findByText('Ring: 8 nodes, 8 links, 1 layer')).toBeInTheDocument()
+    expect(runStore.getState()).toMatchObject({ cursor: 9, playing: false })
+    expect(runStore.getState().frames).toHaveLength(10)
+    expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument()
+  })
+
+  it('opens and closes the details drawer from the controls', async () => {
+    serve({ 'runs/index.json': index, 'runs/fixture.json': run })
+    render(<App />)
+    await screen.findByRole('button', { name: 'Pause' })
+    const toggle = screen.getByRole('button', { name: 'Details' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('region', { name: 'Details' })).not.toBeInTheDocument()
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('region', { name: 'Details' })).toBeInTheDocument()
+    expect(screen.getByRole('slider', { name: /Step/ })).toBeInTheDocument()
+    fireEvent.click(toggle)
+    expect(screen.queryByRole('region', { name: 'Details' })).not.toBeInTheDocument()
   })
 
   it('says so when there are no recordings to play', async () => {

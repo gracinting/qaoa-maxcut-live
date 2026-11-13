@@ -14,6 +14,9 @@ const tokens: SceneTokens = {
   palette: { a: [0.1, 0.8, 0.9], b: [0.9, 0.5, 0.0], neutral: [0.3, 0.35, 0.4] },
   background: new Color(0, 0, 0),
   text: new Color(1, 1, 1),
+  blend: 'add',
+  bloom: 0.5,
+  glow: 1,
 }
 
 function stateAfter(received: RunMessage[]) {
@@ -109,5 +112,29 @@ describe('GraphView', () => {
     expect(() => {
       settle(view, other, 1)
     }).not.toThrow()
+  })
+
+  it('adds light for an edge on a dark stage and takes light away on a light one', () => {
+    // An undecided edge should be faint either way: nearly black when its colour is added
+    // to a dark page, nearly white when its colour multiplies a light one.
+    const state = stateAfter(messages.slice(0, 2))
+    const dark = new GraphView(hello, tokens)
+    const light = new GraphView(hello, { ...tokens, blend: 'multiply', bloom: 0, glow: 0.25 })
+    settle(dark, state, 3)
+    settle(light, state, 3)
+    for (let edge = 0; edge < hello.graph.edges.length; edge++) {
+      dark.edgeColor(edge).forEach((channel) => expect(channel).toBeLessThan(0.2))
+      light.edgeColor(edge).forEach((channel) => expect(channel).toBeGreaterThan(0.5))
+    }
+  })
+
+  it('glows less when the theme asks for less', () => {
+    const state = stateAfter(messages)
+    const dark = new GraphView(hello, tokens)
+    const light = new GraphView(hello, { ...tokens, glow: 0.25 })
+    settle(dark, state, 6)
+    settle(light, state, 6)
+    expect(dark.glowOf(0)).toBeCloseTo(1.2, 2)
+    expect(light.glowOf(0)).toBeCloseTo(0.3, 2)
   })
 })

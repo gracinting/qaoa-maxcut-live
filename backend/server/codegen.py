@@ -33,6 +33,8 @@ from .protocol import (
     ERROR_CODES,
     LIMITS,
     PROTOCOL_VERSION,
+    SUBPROTOCOL_JSON,
+    SUBPROTOCOL_MSGPACK,
     ClientMessage,
     GraphSpec,
     Health,
@@ -61,7 +63,10 @@ FIXTURE_EPOCH = "1762790400"  # pins `created`, and makes `wall_ms` 0, in the fi
 
 # Every named type, in the order the documents present them.
 SECTIONS: list[tuple[str, list[str]]] = [
-    ("Shared shapes", ["GraphKind", "Edge", "TopEntry", "GraphSpec", "OptimizerSpec"]),
+    (
+        "Shared shapes",
+        ["GraphKind", "Edge", "TopEntry", "GraphSpec", "OptimizerSpec", "Landscape"],
+    ),
     (
         "Client to server",
         [
@@ -239,6 +244,10 @@ def typescript() -> str:
         "",
         f"export const PROTOCOL_VERSION = {PROTOCOL_VERSION}",
         "",
+        "/** WebSocket subprotocols: offer `msgpack` to get binary frames instead of JSON text. */",
+        f"export const SUBPROTOCOLS = {{ json: '{SUBPROTOCOL_JSON}', msgpack: "
+        f"'{SUBPROTOCOL_MSGPACK}' }} as const",
+        "",
         _limits_ts(),
     ]
     for title, names in SECTIONS:
@@ -275,15 +284,28 @@ stateDiagram-v2
 - `start` while running or paused is answered with `already_running`, and the run continues.
   `pause`, `resume` and `stop` with no run in progress are answered with `bad_request`.
 - An `error` never closes the socket. Closing the socket cancels the run.
-- Every message, in both directions, carries `"v": 1`. Messages are JSON text frames; binary
-  frames are answered with `bad_request`.
+- Every message, in both directions, carries `"v": 1`.
+- `start` with `"record": true` also writes the run to a file on the server when it ends,
+  holding exactly the frames that were sent. `done.recorded` is its path, and `GET /runs`
+  lists it. A server holding 200 recordings answers `limit_exceeded` instead.
+
+### Encoding
+
+Messages are JSON text frames unless the client asks otherwise. A client that offers the
+WebSocket subprotocol `qaoa.v1.msgpack` gets every server message as a binary
+[msgpack](https://msgpack.org) frame with the same fields and the same values. It is not
+smaller: a float rounded to five decimals is shorter as text than as an 8-byte float, so
+the two encodings come out within a few percent of each other. In that mode the server
+accepts client messages either packed or as JSON text. Without that subprotocol, binary
+frames are answered with `bad_request`. Offering `qaoa.v1.json`, or no subprotocol,
+selects JSON.
 """
 
 HTTP = """\
 | Endpoint | Returns |
 | --- | --- |
 | `GET /health` | `Health`: the server version, the protocol version and the limits table |
-| `GET /runs` | `RunList`: the recorded runs the server can read |
+| `GET /runs` | `RunList`: the recorded runs the server can read, including its own recordings |
 | `GET /runs/<file>.json` | One `RunFile` |
 
 CORS allows the Vite development origins, plus any listed in `QAOA_CORS_ORIGINS`. The
@@ -367,7 +389,7 @@ def protocol_markdown() -> str:
         "## Shared shapes",
         "",
         *_shape_sections(defs, ["GraphSpec", "OptimizerSpec", "RunGraph", "Best", "Edge"]),
-        *_shape_sections(defs, ["TopEntry"]),
+        *_shape_sections(defs, ["TopEntry", "Landscape"]),
         "## Run file",
         "",
         "`hello` plus the frames is a run file's content: `meta` is `hello` without the",

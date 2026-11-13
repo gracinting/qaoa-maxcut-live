@@ -33,8 +33,21 @@ stateDiagram-v2
 - `start` while running or paused is answered with `already_running`, and the run continues.
   `pause`, `resume` and `stop` with no run in progress are answered with `bad_request`.
 - An `error` never closes the socket. Closing the socket cancels the run.
-- Every message, in both directions, carries `"v": 1`. Messages are JSON text frames; binary
-  frames are answered with `bad_request`.
+- Every message, in both directions, carries `"v": 1`.
+- `start` with `"record": true` also writes the run to a file on the server when it ends,
+  holding exactly the frames that were sent. `done.recorded` is its path, and `GET /runs`
+  lists it. A server holding 200 recordings answers `limit_exceeded` instead.
+
+### Encoding
+
+Messages are JSON text frames unless the client asks otherwise. A client that offers the
+WebSocket subprotocol `qaoa.v1.msgpack` gets every server message as a binary
+[msgpack](https://msgpack.org) frame with the same fields and the same values. It is not
+smaller: a float rounded to five decimals is shorter as text than as an 8-byte float, so
+the two encodings come out within a few percent of each other. In that mode the server
+accepts client messages either packed or as JSON text. Without that subprotocol, binary
+frames are answered with `bad_request`. Offering `qaoa.v1.json`, or no subprotocol,
+selects JSON.
 
 ## Limits
 
@@ -73,6 +86,7 @@ Begin a run. Answered with `hello`, then frame 0 at once, then one frame per ste
 | `optimizer` | `OptimizerSpec` | yes |  |
 | `steps_per_s` | `number` | yes | Pacing. Frames are never dropped to keep up. (1 to 60) |
 | `top_k` | `number` | no | How many bitstrings each frame's `top` carries. (1 to 32; default 8) |
+| `record` | `boolean` | no | Also write the run to a file on the server; `done.recorded` says where. (default false) |
 
 ### `pause`
 
@@ -137,6 +151,7 @@ Sent once after a valid `start`: the graph, the ground truth and the settings.
 | `c_max` | `number` | yes | The maximum cut, found by brute force. |
 | `n_optimal` | `number` | yes | How many bitstrings reach `c_max`. |
 | `optimal` | `string[]` | yes | Those bitstrings, at most 16 of them. |
+| `landscape` | `Landscape` | no | Replay only: the cost surface of a one-layer recording that has one. |
 
 ### `frame`
 
@@ -168,6 +183,7 @@ Sent after the final frame, or after `stop`. The socket then accepts a new `star
 | `step` | `number` | yes | The last step that was sent. |
 | `best` | `Best` | yes |  |
 | `wall_ms` | `number` | yes | Time from `start` to here, pauses included. |
+| `recorded` | `string` | no | With `record`: the path of the run file on this server, under `/runs/`. |
 
 ### `error`
 
@@ -209,7 +225,7 @@ The classical optimizer. The same object comes back in `hello` and in run files.
 
 | Field | Type | Required | Notes |
 | --- | --- | --- | --- |
-| `name` | `'adam' \| 'gd'` | yes | Adam, or plain gradient ascent. |
+| `name` | `'adam' \| 'gd' \| 'spsa'` | yes | Adam or plain gradient ascent on exact gradients, or SPSA, which estimates a gradient from two costs measured on 1,024 sampled bitstrings each. |
 | `lr` | `number` | yes | Learning rate. (greater than 0, at most 1) |
 | `steps` | `number` | yes | Parameter updates. A run has steps + 1 frames. (0 to 1000) |
 | `init` | `'random' \| 'tqa'` | yes | `random` starts tangled; `tqa` starts on an annealing schedule. |
@@ -248,6 +264,16 @@ A basis bitstring (node 0 first), its probability, and its cut value.
 
 `[bits: string, prob: number, cut: number]`
 
+### `Landscape`
+
+The cost of a one-layer run over all of its two angles, on an evenly spaced grid.
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `gamma` | `[item0: number, item1: number]` | yes | First and last gamma of the grid. |
+| `beta` | `[item0: number, item1: number]` | yes | First and last beta of the grid. |
+| `cost` | `number[][]` | yes | `cost[i][j]` is ⟨C⟩ at the i-th gamma and the j-th beta. |
+
 ## Run file
 
 `hello` plus the frames is a run file's content: `meta` is `hello` without the
@@ -279,13 +305,14 @@ A run file's header: `hello` without the envelope, plus when and how long.
 | `n_optimal` | `number` | yes |  |
 | `optimal` | `string[]` | yes |  |
 | `wall_ms` | `number` | yes |  |
+| `landscape` | `Landscape` | no | Added by `qaoa landscape` to a one-layer run. |
 
 ## HTTP endpoints
 
 | Endpoint | Returns |
 | --- | --- |
 | `GET /health` | `Health`: the server version, the protocol version and the limits table |
-| `GET /runs` | `RunList`: the recorded runs the server can read |
+| `GET /runs` | `RunList`: the recorded runs the server can read, including its own recordings |
 | `GET /runs/<file>.json` | One `RunFile` |
 
 CORS allows the Vite development origins, plus any listed in `QAOA_CORS_ORIGINS`. The
@@ -358,6 +385,9 @@ The same types as `frontend/src/transport/protocol.gen.ts`.
 
 export const PROTOCOL_VERSION = 1
 
+/** WebSocket subprotocols: offer `msgpack` to get binary frames instead of JSON text. */
+export const SUBPROTOCOLS = { json: 'qaoa.v1.json', msgpack: 'qaoa.v1.msgpack' } as const
+
 export const LIMITS = {
   n: { min: 4, max: 16, default: 12 },
   p: { min: 1, max: 4, default: 2 },
@@ -392,8 +422,8 @@ export interface GraphSpec {
 
 /** The classical optimizer. The same object comes back in `hello` and in run files. */
 export interface OptimizerSpec {
-  /** Adam, or plain gradient ascent. */
-  name: 'adam' | 'gd'
+  /** Adam or plain gradient ascent on exact gradients, or SPSA, which estimates a gradient from two costs measured on 1,024 sampled bitstrings each. */
+  name: 'adam' | 'gd' | 'spsa'
   /** Learning rate. (greater than 0, at most 1) */
   lr: number
   /** Parameter updates. A run has steps + 1 frames. (0 to 1000) */
@@ -402,6 +432,16 @@ export interface OptimizerSpec {
   init: 'random' | 'tqa'
   /** Seeds the `random` initial angles. */
   seed: number
+}
+
+/** The cost of a one-layer run over all of its two angles, on an evenly spaced grid. */
+export interface Landscape {
+  /** First and last gamma of the grid. */
+  gamma: [item0: number, item1: number]
+  /** First and last beta of the grid. */
+  beta: [item0: number, item1: number]
+  /** `cost[i][j]` is ⟨C⟩ at the i-th gamma and the j-th beta. */
+  cost: number[][]
 }
 
 // -------------------- Client to server
@@ -418,6 +458,8 @@ export interface StartMessage {
   steps_per_s: number
   /** How many bitstrings each frame's `top` carries. (1 to 32; default 8) */
   top_k?: number
+  /** Also write the run to a file on the server; `done.recorded` says where. (default false) */
+  record?: boolean
 }
 
 /** Hold the run. No frame is sent until `resume`. A no-op when already paused. */
@@ -485,6 +527,8 @@ export interface HelloMessage {
   n_optimal: number
   /** Those bitstrings, at most 16 of them. */
   optimal: string[]
+  /** Replay only: the cost surface of a one-layer recording that has one. */
+  landscape?: Landscape
 }
 
 /** One optimizer step: the parameters and every observable the page draws. */
@@ -531,6 +575,8 @@ export interface DoneMessage {
   best: Best
   /** Time from `start` to here, pauses included. */
   wall_ms: number
+  /** With `record`: the path of the run file on this server, under `/runs/`. */
+  recorded?: string
 }
 
 export type ErrorCode = 'bad_request' | 'limit_exceeded' | 'already_running' | 'internal'
@@ -571,6 +617,8 @@ export interface RunFileMeta {
   n_optimal: number
   optimal: string[]
   wall_ms: number
+  /** Added by `qaoa landscape` to a one-layer run. */
+  landscape?: Landscape
 }
 
 /** A recorded run, `public/runs/<run_id>.json`. Replay turns it back into messages. */
@@ -762,10 +810,11 @@ export interface RunList {
       "description": "The classical optimizer. The same object comes back in `hello` and in run files.",
       "properties": {
         "name": {
-          "description": "Adam, or plain gradient ascent.",
+          "description": "Adam or plain gradient ascent on exact gradients, or SPSA, which estimates a gradient from two costs measured on 1,024 sampled bitstrings each.",
           "enum": [
             "adam",
-            "gd"
+            "gd",
+            "spsa"
           ],
           "title": "Name",
           "type": "string"
@@ -809,6 +858,60 @@ export interface RunList {
       "title": "OptimizerSpec",
       "type": "object"
     },
+    "Landscape": {
+      "additionalProperties": false,
+      "description": "The cost of a one-layer run over all of its two angles, on an evenly spaced grid.",
+      "properties": {
+        "gamma": {
+          "description": "First and last gamma of the grid.",
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Gamma",
+          "type": "array"
+        },
+        "beta": {
+          "description": "First and last beta of the grid.",
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Beta",
+          "type": "array"
+        },
+        "cost": {
+          "description": "`cost[i][j]` is ⟨C⟩ at the i-th gamma and the j-th beta.",
+          "items": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "title": "Cost",
+          "type": "array"
+        }
+      },
+      "required": [
+        "gamma",
+        "beta",
+        "cost"
+      ],
+      "title": "Landscape",
+      "type": "object"
+    },
     "StartMessage": {
       "additionalProperties": false,
       "description": "Begin a run. Answered with `hello`, then frame 0 at once, then one frame per step.",
@@ -850,6 +953,12 @@ export interface RunList {
           "minimum": 1,
           "title": "Top K",
           "type": "integer"
+        },
+        "record": {
+          "default": false,
+          "description": "Also write the run to a file on the server; `done.recorded` says where.",
+          "title": "Record",
+          "type": "boolean"
         }
       },
       "required": [
@@ -1092,6 +1201,18 @@ export interface RunList {
           },
           "title": "Optimal",
           "type": "array"
+        },
+        "landscape": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Landscape"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Replay only: the cost surface of a one-layer recording that has one."
         }
       },
       "required": [
@@ -1342,6 +1463,19 @@ export interface RunList {
           "description": "Time from `start` to here, pauses included.",
           "title": "Wall Ms",
           "type": "integer"
+        },
+        "recorded": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "With `record`: the path of the run file on this server, under `/runs/`.",
+          "title": "Recorded"
         }
       },
       "required": [
@@ -1487,6 +1621,18 @@ export interface RunList {
         "wall_ms": {
           "title": "Wall Ms",
           "type": "integer"
+        },
+        "landscape": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Landscape"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Added by `qaoa landscape` to a one-layer run."
         }
       },
       "required": [

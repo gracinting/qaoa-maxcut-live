@@ -11,7 +11,7 @@ import {
   type StartRequest,
 } from '../transport'
 import { RunController } from './controller'
-import { createRunStore, currentFrame } from './store'
+import { createRunStore, currentFrame, DEFAULT_CHOICE } from './store'
 
 const file = run as unknown as RunFile
 const LAST = file.frames.length - 1
@@ -23,6 +23,7 @@ class FakeLive implements RunSource {
   requests: StartRequest[] = []
   connected = true
   failConnect = false
+  format: 'json' | 'msgpack' | undefined
   onStatus: (status: ConnectionStatus) => void = () => undefined
   private listeners = new Set<RunListener>()
 
@@ -79,8 +80,9 @@ function setup() {
   )
   const controller = new RunController(store, {
     replay: (url) => new ReplaySource(url, { fetch: fetchRun }),
-    live: (_url, onStatus) => {
+    live: (_url, onStatus, format) => {
       live.onStatus = onStatus
+      live.format = format
       return live
     },
   })
@@ -211,6 +213,51 @@ describe('RunController with a replay', () => {
     expect(state().error).toBeNull()
   })
 
+  it('seeks anywhere in the recording, filling in the frames it skips over', async () => {
+    const { controller, state, shown, steps } = setup()
+    state().setSpeed(10)
+    await controller.openReplay('/runs/a.json', { autoplay: true })
+    vi.advanceTimersByTime(100)
+    controller.seek(12)
+    expect(state().playing).toBe(false)
+    expect(shown()).toBe(12)
+    expect(steps()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) // no gaps
+    controller.seek(4)
+    expect(shown()).toBe(4)
+    expect(steps()).toHaveLength(13)
+    controller.seek(999)
+    expect(shown()).toBe(LAST)
+    controller.seek(-5)
+    expect(shown()).toBe(0)
+    controller.play()
+    vi.advanceTimersByTime(0)
+    expect(shown()).toBe(1)
+  })
+
+  it('seeks in a file that has not been played yet, and holds there', async () => {
+    const { controller, state, shown } = setup()
+    await controller.openReplay('/runs/a.json')
+    controller.seek(7)
+    expect(shown()).toBe(7)
+    expect(state()).toMatchObject({ playing: false })
+    expect(state().frames).toHaveLength(8)
+    vi.advanceTimersByTime(2000)
+    expect(shown()).toBe(7)
+  })
+
+  it('seeks back from the end and can play to the end again', async () => {
+    const { controller, state, shown } = setup()
+    state().setSpeed(60)
+    await controller.openReplay('/runs/a.json', { autoplay: true })
+    vi.runAllTimers()
+    controller.seek(3)
+    expect(shown()).toBe(3)
+    controller.play()
+    vi.runAllTimers()
+    expect(shown()).toBe(LAST)
+    expect(state().runSeq).toBe(1)
+  })
+
   it('reports a file that cannot be loaded', async () => {
     const store = createRunStore()
     const controller = new RunController(store, {
@@ -239,7 +286,7 @@ describe('RunController with a live backend', () => {
   it('connects, then starts the chosen graph on play', async () => {
     const { controller, live, state } = setup()
     state().setSpeed(20)
-    state().setGraph({ kind: 'regular3', n: 10, seed: 4, p: 2 })
+    state().setChoice({ ...DEFAULT_CHOICE, kind: 'regular3', n: 10, seed: 4, p: 2 })
     await controller.openLive('ws://test/ws')
     live.onStatus('open')
     expect(state()).toMatchObject({ sourceKind: 'live', connection: 'open', playing: false })
@@ -252,6 +299,77 @@ describe('RunController with a live backend', () => {
         steps_per_s: 20,
       },
     ])
+  })
+
+  it('sends the chosen optimizer, and asks for a recording only when wanted', async () => {
+    const { controller, live, state } = setup()
+    await controller.openLive('ws://test/ws')
+    controller.play()
+    expect(live.requests[0].optimizer.name).toBe('adam')
+    expect(live.requests[0]).not.toHaveProperty('record')
+    live.hello()
+    live.frame(0)
+    live.done(0)
+    state().setChoice({ ...DEFAULT_CHOICE, optimizer: 'spsa', record: true })
+    controller.play()
+    expect(live.requests[1].optimizer.name).toBe('spsa')
+    expect(live.requests[1].record).toBe(true)
+  })
+
+  it('asks the backend for the wire format it was given', async () => {
+    const { controller, live } = setup()
+    await controller.openLive('ws://test/ws')
+    expect(live.format).toBe('json')
+    await controller.openLive('ws://test/ws', 'msgpack')
+    expect(live.format).toBe('msgpack')
+  })
+
+  it('cannot seek: a live run has no file to seek in', async () => {
+    const { controller, live, shown } = setup()
+    await controller.openLive('ws://test/ws')
+    controller.play()
+    live.hello()
+    live.frame(0)
+    live.frame(1)
+    live.calls = []
+    controller.seek(0)
+    expect(live.calls).toEqual([])
+    expect(shown()).toBe(1)
+  })
+
+  it('replays a run the server recorded, from the server', async () => {
+    const { controller, live, state, fetchRun } = setup()
+    await controller.openLive('wss://backend.example/ws')
+    controller.play()
+    live.hello()
+    live.frame(0)
+    live.emit({
+      v: 1,
+      type: 'done',
+      step: 0,
+      best: { bits: '01010101', cut: 8, ratio: 1 },
+      wall_ms: 5,
+      recorded: '/runs/ring-8-p1-s7-20261111T010203004.json',
+    })
+    expect(controller.recordingUrl()).toBe(
+      'https://backend.example/runs/ring-8-p1-s7-20261111T010203004.json',
+    )
+    await controller.replayRecording()
+    expect(fetchRun).toHaveBeenCalledWith(
+      'https://backend.example/runs/ring-8-p1-s7-20261111T010203004.json',
+    )
+    expect(state()).toMatchObject({ sourceKind: 'replay', playing: true })
+    expect(live.calls).toContain('close')
+  })
+
+  it('has no recording to replay when the run was not recorded', async () => {
+    const { controller, live } = setup()
+    await controller.openLive('ws://test/ws')
+    controller.play()
+    live.hello()
+    live.frame(0)
+    live.done(0)
+    expect(controller.recordingUrl()).toBeNull()
   })
 
   it('pauses, resumes and forwards the speed', async () => {
@@ -303,18 +421,18 @@ describe('RunController with a live backend', () => {
     controller.play()
     live.hello()
     live.frame(0)
-    controller.newRun({ kind: 'ring', n: 8, seed: 1, p: 1 })
+    controller.newRun({ ...DEFAULT_CHOICE, kind: 'ring', n: 8, seed: 1, p: 1 })
     expect(live.calls).toEqual(['start', 'stop'])
     live.done(0)
     expect(live.calls).toEqual(['start', 'stop', 'start'])
     expect(live.requests[1].graph).toEqual({ kind: 'ring', n: 8, seed: 1 })
-    expect(state().graph).toEqual({ kind: 'ring', n: 8, seed: 1, p: 1 })
+    expect(state().choice).toMatchObject({ kind: 'ring', n: 8, seed: 1, p: 1 })
   })
 
   it('a new graph starts at once when nothing is running', async () => {
     const { controller, live } = setup()
     await controller.openLive('ws://test/ws')
-    controller.newRun({ kind: 'ring', n: 8, seed: 1, p: 1 })
+    controller.newRun({ ...DEFAULT_CHOICE, kind: 'ring', n: 8, seed: 1, p: 1 })
     expect(live.calls).toEqual(['start'])
   })
 

@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { checkSocketUrl, DEFAULT_SOCKET_URL, parseParams } from './params'
+import { buildLink, checkSocketUrl, DEFAULT_SOCKET_URL, parseParams } from './params'
 
 describe('parseParams', () => {
   it('has defaults: the default run, playing, full chrome', () => {
     expect(parseParams('')).toEqual({
       run: null,
+      step: null,
       autoplay: true,
       speed: null,
       chrome: 'full',
       grain: true,
+      theme: 'dark',
+      wire: 'json',
     })
   })
 
@@ -19,6 +22,9 @@ describe('parseParams', () => {
       speed: 30,
       chrome: 'min',
       grain: true,
+      step: null,
+      theme: 'dark',
+      wire: 'json',
     })
   })
 
@@ -43,6 +49,52 @@ describe('parseParams', () => {
   it('ignores an unknown chrome value and an empty run', () => {
     expect(parseParams('?chrome=none&run=').chrome).toBe('full')
     expect(parseParams('?chrome=none&run=').run).toBeNull()
+  })
+})
+
+describe('URL state: step, theme and wire', () => {
+  it('reads a step to open on', () => {
+    expect(parseParams('?run=wan-12-p3-s29&step=97').step).toBe(97)
+    expect(parseParams('?step=0').step).toBe(0)
+  })
+
+  it('ignores a step that is not a whole number from 0 up', () => {
+    expect(parseParams('?step=-3').step).toBeNull()
+    expect(parseParams('?step=soon').step).toBeNull()
+    expect(parseParams('?step=4.5').step).toBe(4)
+  })
+
+  it('reads the light theme and the msgpack wire format, and nothing else for either', () => {
+    expect(parseParams('?theme=light&wire=msgpack')).toMatchObject({
+      theme: 'light',
+      wire: 'msgpack',
+    })
+    expect(parseParams('?theme=sepia&wire=xml')).toMatchObject({ theme: 'dark', wire: 'json' })
+  })
+})
+
+describe('buildLink', () => {
+  const page = 'https://someone.github.io/qaoa-maxcut-live/?speed=30&autoplay=0#x'
+
+  it('links to a run and a step on the same page, dropping what does not belong in a link', () => {
+    expect(buildLink(page, { run: 'wan-12-p3-s29', step: 97, theme: 'dark' })).toBe(
+      'https://someone.github.io/qaoa-maxcut-live/?run=wan-12-p3-s29&step=97',
+    )
+  })
+
+  it('keeps the light theme, and leaves out a run it cannot name', () => {
+    expect(buildLink(page, { run: null, step: 4, theme: 'light' })).toBe(
+      'https://someone.github.io/qaoa-maxcut-live/?step=4&theme=light',
+    )
+  })
+
+  it('round-trips through parseParams', () => {
+    const link = buildLink(page, { run: 'regular3-14-p3-s20', step: 12, theme: 'light' })
+    expect(parseParams(new URL(link).search)).toMatchObject({
+      run: 'regular3-14-p3-s20',
+      step: 12,
+      theme: 'light',
+    })
   })
 })
 

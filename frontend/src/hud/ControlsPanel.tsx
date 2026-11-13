@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import type { RunController } from '../state/controller'
 import type { RunIndex } from '../state/runIndex'
-import { useRunStore, type GraphChoice, type SourceKind } from '../state/store'
+import { useRunStore, type RunChoice, type SourceKind } from '../state/store'
 import { LIMITS, type GraphKind } from '../transport'
 
 const KINDS: { value: GraphKind; label: string }[] = [
@@ -17,12 +17,12 @@ const clamp = (value: number, range: { min: number; max: number }) =>
   Math.min(range.max, Math.max(range.min, Math.round(value) || range.min))
 
 /** What the backend will accept for this kind: wan is 12 nodes, 3-regular needs an even count. */
-function validChoice(choice: GraphChoice): GraphChoice {
+function validChoice(choice: RunChoice): RunChoice {
   let n = clamp(choice.n, LIMITS.n)
   if (choice.kind === 'wan') n = WAN_NODES
   if (choice.kind === 'regular3' && n % 2 === 1) n += n < LIMITS.n.max ? 1 : -1
   return {
-    kind: choice.kind,
+    ...choice,
     n,
     p: clamp(choice.p, LIMITS.p),
     seed: Math.max(0, Math.round(choice.seed) || 0),
@@ -45,6 +45,9 @@ interface ControlsPanelProps {
   runId: string | null
   onPickRun: (id: string) => void
   onPickSource: (kind: SourceKind) => void
+  onReplayRecording: () => void
+  drawerOpen: boolean
+  onToggleDrawer: () => void
 }
 
 export function ControlsPanel({
@@ -53,6 +56,9 @@ export function ControlsPanel({
   runId,
   onPickRun,
   onPickSource,
+  onReplayRecording,
+  drawerOpen,
+  onToggleDrawer,
 }: ControlsPanelProps) {
   const playing = useRunStore((state) => state.playing)
   const speed = useRunStore((state) => state.speed)
@@ -60,9 +66,10 @@ export function ControlsPanel({
   const connection = useRunStore((state) => state.connection)
   const problem = useRunStore((state) => state.problem)
   const error = useRunStore((state) => state.error)
-  const graph = useRunStore((state) => state.graph)
+  const choice = useRunStore((state) => state.choice)
   const running = useRunStore((state) => state.hello !== null && state.done === null)
-  const [draft, setDraft] = useState<GraphChoice>(graph)
+  const recorded = useRunStore((state) => state.done?.recorded != null)
+  const [draft, setDraft] = useState<RunChoice>(choice)
   const live = sourceKind === 'live'
   const caption = index?.runs.find((run) => run.id === runId)?.caption
 
@@ -72,7 +79,7 @@ export function ControlsPanel({
     setDraft(choice)
     controller.newRun(choice)
   }
-  const edit = (change: Partial<GraphChoice>) => {
+  const edit = (change: Partial<RunChoice>) => {
     setDraft((current) => {
       const next = { ...current, ...change }
       return next.kind === 'wan' ? { ...next, n: WAN_NODES } : next
@@ -118,7 +125,7 @@ export function ControlsPanel({
         </button>
         <label className="speed">
           <span className="micro">
-            Speed <output className="speed__value">{speed}</output> steps per second
+            Speed <span className="speed__value">{speed}</span> steps per second
           </span>
           <input
             type="range"
@@ -126,6 +133,7 @@ export function ControlsPanel({
             max={LIMITS.steps_per_s.max}
             step={1}
             value={speed}
+            aria-valuetext={`${String(speed)} steps per second`}
             onChange={(event) => controller.setSpeed(Number(event.target.value))}
           />
         </label>
@@ -140,12 +148,22 @@ export function ControlsPanel({
             Live backend
           </button>
         </div>
+        <button
+          type="button"
+          className="text-button details-toggle"
+          aria-expanded={drawerOpen}
+          aria-controls="details-drawer"
+          onClick={onToggleDrawer}
+        >
+          Details
+        </button>
       </div>
 
       {!live && index !== null && index.runs.length > 1 && (
         <label className="field run-picker">
           <span className="micro">Run</span>
           <select value={runId ?? ''} onChange={(event) => onPickRun(event.target.value)}>
+            {runId === null && <option value="">A run the server recorded</option>}
             {index.runs.map((run) => (
               <option key={run.id} value={run.id}>
                 {run.title}
@@ -157,7 +175,7 @@ export function ControlsPanel({
 
       {live && (
         <form className="graph-form" onSubmit={submit}>
-          <label className="field field--wide">
+          <label className="field field--half">
             <span className="micro">Graph</span>
             <select
               value={draft.kind}
@@ -170,6 +188,19 @@ export function ControlsPanel({
               ))}
             </select>
           </label>
+          <label className="field field--half">
+            <span className="micro">Optimizer</span>
+            <select
+              value={draft.optimizer}
+              onChange={(event) =>
+                edit({ optimizer: event.target.value === 'spsa' ? 'spsa' : 'adam' })
+              }
+            >
+              <option value="adam">Adam, exact gradients</option>
+              <option value="spsa">SPSA, sampled costs</option>
+            </select>
+          </label>
+          <span className="row-break" />
           <label className="field">
             <span className="micro">Nodes</span>
             <input
@@ -200,10 +231,28 @@ export function ControlsPanel({
               onChange={(event) => edit({ seed: Number(event.target.value) })}
             />
           </label>
+          <span className="row-break" />
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={draft.record}
+              onChange={(event) => edit({ record: event.target.checked })}
+            />
+            Record on the server
+          </label>
           <button type="submit" className="text-button">
             Run graph
           </button>
         </form>
+      )}
+
+      {live && recorded && (
+        <p className="status status--action">
+          The server kept this run.
+          <button type="button" className="text-button" onClick={onReplayRecording}>
+            Replay the recording
+          </button>
+        </p>
       )}
 
       <p className={trouble ? 'status status--trouble' : 'status'} role="status">

@@ -20,3 +20,6 @@ coverage/
 .vscode/*
 !.vscode/extensions.json
 *.local
+
+# Runs written by a live `record: true` start
+recordings/

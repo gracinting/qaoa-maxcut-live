@@ -3,6 +3,9 @@
 
 export const PROTOCOL_VERSION = 1
 
+/** WebSocket subprotocols: offer `msgpack` to get binary frames instead of JSON text. */
+export const SUBPROTOCOLS = { json: 'qaoa.v1.json', msgpack: 'qaoa.v1.msgpack' } as const
+
 export const LIMITS = {
   n: { min: 4, max: 16, default: 12 },
   p: { min: 1, max: 4, default: 2 },
@@ -37,8 +40,8 @@ export interface GraphSpec {
 
 /** The classical optimizer. The same object comes back in `hello` and in run files. */
 export interface OptimizerSpec {
-  /** Adam, or plain gradient ascent. */
-  name: 'adam' | 'gd'
+  /** Adam or plain gradient ascent on exact gradients, or SPSA, which estimates a gradient from two costs measured on 1,024 sampled bitstrings each. */
+  name: 'adam' | 'gd' | 'spsa'
   /** Learning rate. (greater than 0, at most 1) */
   lr: number
   /** Parameter updates. A run has steps + 1 frames. (0 to 1000) */
@@ -47,6 +50,16 @@ export interface OptimizerSpec {
   init: 'random' | 'tqa'
   /** Seeds the `random` initial angles. */
   seed: number
+}
+
+/** The cost of a one-layer run over all of its two angles, on an evenly spaced grid. */
+export interface Landscape {
+  /** First and last gamma of the grid. */
+  gamma: [item0: number, item1: number]
+  /** First and last beta of the grid. */
+  beta: [item0: number, item1: number]
+  /** `cost[i][j]` is ⟨C⟩ at the i-th gamma and the j-th beta. */
+  cost: number[][]
 }
 
 // -------------------- Client to server
@@ -63,6 +76,8 @@ export interface StartMessage {
   steps_per_s: number
   /** How many bitstrings each frame's `top` carries. (1 to 32; default 8) */
   top_k?: number
+  /** Also write the run to a file on the server; `done.recorded` says where. (default false) */
+  record?: boolean
 }
 
 /** Hold the run. No frame is sent until `resume`. A no-op when already paused. */
@@ -130,6 +145,8 @@ export interface HelloMessage {
   n_optimal: number
   /** Those bitstrings, at most 16 of them. */
   optimal: string[]
+  /** Replay only: the cost surface of a one-layer recording that has one. */
+  landscape?: Landscape
 }
 
 /** One optimizer step: the parameters and every observable the page draws. */
@@ -176,6 +193,8 @@ export interface DoneMessage {
   best: Best
   /** Time from `start` to here, pauses included. */
   wall_ms: number
+  /** With `record`: the path of the run file on this server, under `/runs/`. */
+  recorded?: string
 }
 
 export type ErrorCode = 'bad_request' | 'limit_exceeded' | 'already_running' | 'internal'
@@ -216,6 +235,8 @@ export interface RunFileMeta {
   n_optimal: number
   optimal: string[]
   wall_ms: number
+  /** Added by `qaoa landscape` to a one-layer run. */
+  landscape?: Landscape
 }
 
 /** A recorded run, `public/runs/<run_id>.json`. Replay turns it back into messages. */

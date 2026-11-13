@@ -18,6 +18,11 @@ from qaoa.qaoa import MAX_LAYERS
 
 PROTOCOL_VERSION = 1
 
+#: WebSocket subprotocols. A client that offers `qaoa.v1.msgpack` gets every server
+#: message as a binary msgpack frame; otherwise messages are JSON text.
+SUBPROTOCOL_JSON = "qaoa.v1.json"
+SUBPROTOCOL_MSGPACK = "qaoa.v1.msgpack"
+
 #: The contract's limits. `/health` serves them and the generated TypeScript exports them.
 LIMITS: dict[str, dict[str, int]] = {
     "n": {"min": 4, "max": MAX_NODES, "default": 12},
@@ -103,7 +108,10 @@ class GraphSpec(_Model):
 class OptimizerSpec(_Model):
     """The classical optimizer. The same object comes back in `hello` and in run files."""
 
-    name: Literal["adam", "gd"] = Field(description="Adam, or plain gradient ascent.")
+    name: Literal["adam", "gd", "spsa"] = Field(
+        description="Adam or plain gradient ascent on exact gradients, or SPSA, which "
+        "estimates a gradient from two costs measured on 1,024 sampled bitstrings each."
+    )
     lr: float = Field(gt=0, le=1, description="Learning rate.")
     steps: int = Field(
         ge=LIMITS["steps"]["min"],
@@ -123,6 +131,16 @@ class RunGraph(_Model):
     n: int
     seed: int
     edges: list[Edge]
+
+
+class Landscape(_Model):
+    """The cost of a one-layer run over all of its two angles, on an evenly spaced grid."""
+
+    gamma: tuple[float, float] = Field(description="First and last gamma of the grid.")
+    beta: tuple[float, float] = Field(description="First and last beta of the grid.")
+    cost: list[list[float]] = Field(
+        description="`cost[i][j]` is ⟨C⟩ at the i-th gamma and the j-th beta."
+    )
 
 
 class Frame(_Model):
@@ -173,6 +191,10 @@ class StartMessage(_Model):
         ge=LIMITS["top_k"]["min"],
         le=LIMITS["top_k"]["max"],
         description="How many bitstrings each frame's `top` carries.",
+    )
+    record: bool = Field(
+        False,
+        description="Also write the run to a file on the server; `done.recorded` says where.",
     )
 
 
@@ -233,6 +255,10 @@ class HelloMessage(_Model):
     c_max: float = Field(description="The maximum cut, found by brute force.")
     n_optimal: int = Field(description="How many bitstrings reach `c_max`.")
     optimal: list[str] = Field(description="Those bitstrings, at most 16 of them.")
+    landscape: Landscape | None = Field(
+        None,
+        description="Replay only: the cost surface of a one-layer recording that has one.",
+    )
 
 
 class FrameMessage(Frame):
@@ -250,6 +276,10 @@ class DoneMessage(_Model):
     step: int = Field(description="The last step that was sent.")
     best: Best
     wall_ms: int = Field(description="Time from `start` to here, pauses included.")
+    recorded: str | None = Field(
+        None,
+        description="With `record`: the path of the run file on this server, under `/runs/`.",
+    )
 
 
 class ErrorMessage(_Model):
@@ -289,6 +319,9 @@ class RunFileMeta(_Model):
     n_optimal: int
     optimal: list[str]
     wall_ms: int
+    landscape: Landscape | None = Field(
+        None, description="Added by `qaoa landscape` to a one-layer run."
+    )
 
 
 class RunFile(_Model):

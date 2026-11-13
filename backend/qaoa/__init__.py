@@ -11,13 +11,14 @@ from .observables import (
 )
 from .optimize import Frame, OptimizerConfig, gradient, initial_params, run
 from .qaoa import Observables, QAOAModel
-from .recorder import RunMeta, frame_record, read_run, write_run
+from .recorder import Landscape, RunMeta, add_landscape, frame_record, read_run, write_run
 from .statevector import (
     apply_cost,
     apply_mixer,
     basis_bits,
     cost_vector,
     expectation,
+    landscape,
     plus_state,
     qaoa_state,
 )
@@ -28,10 +29,12 @@ __all__ = [
     "Frame",
     "Graph",
     "GraphKind",
+    "Landscape",
     "Observables",
     "OptimizerConfig",
     "QAOAModel",
     "RunMeta",
+    "add_landscape",
     "apply_cost",
     "apply_mixer",
     "basis_bits",
@@ -42,6 +45,7 @@ __all__ = [
     "frame_record",
     "gradient",
     "initial_params",
+    "landscape",
     "make_graph",
     "partition_mode",
     "plus_state",

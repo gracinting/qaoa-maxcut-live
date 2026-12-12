@@ -102,7 +102,7 @@ Browsers let an HTTPS page open an insecure `ws://` socket to localhost only. An
 
 | Command | Does |
 | --- | --- |
-| `make test` | 294 backend tests (pytest) and 190 frontend tests (Vitest) |
+| `make test` | 295 backend tests (pytest) and 190 frontend tests (Vitest) |
 | `make lint` | ruff, eslint, prettier and `tsc` |
 | `make showcase` | Re-records the five runs the page plays |
 | `make record` | Records one run: `make record KIND=regular3 N=14 P=3 SEED=20 LR=0.02` |

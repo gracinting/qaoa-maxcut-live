@@ -77,8 +77,10 @@ def top_bitstrings(
     """The k most probable basis states as (bits, probability, cut value).
 
     Highest probability first; ties go to the lower basis index, so the output is
-    fully determined by its input (run files must be byte-identical per seed).
+    fully determined by its input (run files must be byte-identical per seed). States
+    that tie by symmetry come out about 1e-18 apart, by an amount that depends on the
+    CPU, so the sort compares probabilities rounded to 12 decimals.
     Character i of `bits` is node i, so the string reads most significant bit first.
     """
-    order = np.argsort(-probs, kind="stable")[: min(k, probs.size)]
+    order = np.argsort(-np.round(probs, 12), kind="stable")[: min(k, probs.size)]
     return [(format(int(i), f"0{n}b"), float(probs[i]), float(c[i])) for i in order]

@@ -135,3 +135,7 @@ Decisions made while building them:
 - **The graph is centred in the part of the stage that no panel covers.** This replaces the narrow-screen rule from Phase 4 with a general one. The graph has the middle half of the height. A panel in the top or bottom quarter is out of its way; one that comes an eighth of the height into the band takes its whole width from the stage, and on the way in it takes a share. So the graph moves left when the drawer opens and when live mode makes the controls taller, and the camera eases over instead of jumping. Before this the right lobe of a finished run sat under the controls in live mode.
 - **A slider's label no longer contains an `<output>`.** The output element is labelable, so it took the label and left the slider with no accessible name. The value is a `<span>`, and the slider has `aria-valuetext`.
 - **The narrated recording is not in the repository.** `docs/NARRATION.md` is its script and shot list; the voice has to be the author's.
+
+## Publication (2026-12-12)
+
+- **`top_bitstrings` ranks probabilities rounded to 12 decimals.** The first CI run on Linux failed `test_replay_fixtures_fresh`: cuts that tie by symmetry come out about 1e-18 apart, differently on each CPU, so the tie rule from Phase 1 never applied to them. The fixtures were regenerated; only the order of tied cuts changed.

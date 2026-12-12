@@ -74,6 +74,19 @@ def test_top_bitstrings_ties_prefer_lower_index() -> None:
     assert [bits for bits, _, _ in top] == ["000", "001", "010"]
 
 
+def test_top_bitstrings_order_ignores_rounding_noise() -> None:
+    """States that tie by symmetry differ in the last bits, and by how much depends on the
+    CPU, so the order must not: the fixtures are compared byte for byte on every platform."""
+    g = make_graph("ring", 8, seed=7)
+    c = cost_vector(g)
+    probs = np.abs(qaoa_state(c, g.n, [0.4], [0.3])) ** 2
+    expected = [bits for bits, _, _ in top_bitstrings(probs, c, g.n, 32)]
+    rng = np.random.default_rng(0)
+    for _ in range(20):
+        noisy = probs * (1 + rng.integers(-4, 5, probs.size) * np.finfo(float).eps)
+        assert [bits for bits, _, _ in top_bitstrings(noisy, c, g.n, 32)] == expected
+
+
 # --- the partition mode: what a frame's `z` carries, because <Z_i> itself is always zero
 
 

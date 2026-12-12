@@ -20,7 +20,7 @@ The hero run in take A is 200 steps at 12 steps per second, so it plays for 17 s
 
 | Time | Take | On screen | Narration |
 | --- | --- | --- | --- |
-| 0:00 | A | The tangle, paused at step 0. Ratio 0.603. | This is QAOA, a quantum optimization algorithm, working on a small network. I wrote the simulator from scratch. What you see is its state, streamed one step at a time. |
+| 0:00 | A | The tangle, paused at step 0. Ratio 0.603. | This is QAOA, a quantum optimization algorithm, working on a small network. The simulator is written from scratch. What you see is its state, streamed one step at a time. |
 | 0:12 | A | Still paused. | The problem is Max-Cut. Put every node on one of two channels, so that as many links as possible join nodes on different channels. At the start the state has no opinion, so every node is grey. |
 | 0:25 | A | Press Space. The graph separates into amber and cyan. | The optimizer is tuning six angles. Colour is the side a node leans toward, and glow is how firmly it leans. Nothing tells the graph to split. Each node is pulled by its own lean, and links that are likely to be cut go slack. |
 | 0:42 | A | The run ends: two columns, the plane between them, "best cut sampled 15 of 15". | When the run ends, the picture changes from averages to one answer. It cuts fifteen of the eighteen links, which is the true maximum. The state gives that outcome about a ten percent chance. |

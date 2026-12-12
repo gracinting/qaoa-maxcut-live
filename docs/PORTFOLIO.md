@@ -16,7 +16,7 @@ The problem is Max-Cut. Take a network and put every node on one of two channels
 
 ### Everything on screen is measured, not scripted
 
-A simulator I wrote in NumPy holds the full quantum state, 4,096 amplitudes for this 12-node network. After every optimizer step it computes a handful of expectations and streams them to the browser over a WebSocket.
+A simulator written from scratch in NumPy holds the full quantum state, 4,096 amplitudes for this 12-node network. After every optimizer step it computes a handful of expectations and streams them to the browser over a WebSocket.
 
 The browser never touches the quantum state. It runs a 3D force layout whose forces are set by those expectations. A node that the state has assigned to a side is pulled toward that side. An edge that is likely to be cut goes slack. Nothing tells the graph to split in two; it splits because the correlations say so.
 

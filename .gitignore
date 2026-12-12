@@ -23,3 +23,6 @@ coverage/
 
 # Runs written by a live `record: true` start
 recordings/
+
+# Planning notes, kept local
+*Master Project Prompt.md

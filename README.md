@@ -4,7 +4,7 @@ A quantum optimization algorithm, simulated from scratch and streamed step by st
 
 ![A tangled grey graph of twelve nodes separates into an amber group and a cyan group while the approximation ratio climbs from 0.603 to 0.905.](media/hero.gif)
 
-The problem is Max-Cut: put each node of a network on one of two channels so that as many links as possible join nodes on different channels. The algorithm is QAOA, the Quantum Approximate Optimization Algorithm. The simulator, the optimizer and the streaming protocol are written by hand; no quantum framework is involved except in one test that checks the simulator against PennyLane.
+The problem is Max-Cut: put each node of a network on one of two channels so that as many links as possible join nodes on different channels. The algorithm is QAOA, the Quantum Approximate Optimization Algorithm. The simulator, the optimizer and the streaming protocol are written from scratch; no quantum framework is involved except in one test that checks the simulator against PennyLane.
 
 ## What you are looking at
 
@@ -67,7 +67,7 @@ Because a recording is only the frames that were sent, the server can write one 
 Needs [uv](https://docs.astral.sh/uv/) and Node 22.12 or newer.
 
 ```bash
-git clone <repository URL>
+git clone https://github.com/gracinting/qaoa-maxcut-live.git
 cd qaoa-maxcut-live
 make install
 make dev        # then open http://localhost:5173
@@ -113,9 +113,15 @@ Browsers let an HTTPS page open an insecure `ws://` socket to localhost only. An
 
 Every decision that departs from the original plan, and the reason for it, is in [docs/DECISIONS.md](docs/DECISIONS.md).
 
+The project was built with Claude Code, in phases; [CLAUDE.md](CLAUDE.md) is the contract those sessions worked from.
+
 ## References
 
 - E. Farhi, J. Goldstone and S. Gutmann, "A Quantum Approximate Optimization Algorithm", [arXiv:1411.4028](https://arxiv.org/abs/1411.4028) (2014). The algorithm.
 - Z. Wang, S. Hadfield, Z. Jiang and E. G. Rieffel, "Quantum approximate optimization algorithm for MaxCut: A fermionic view", *Phys. Rev. A* 97, 022304 (2018), [arXiv:1706.02998](https://arxiv.org/abs/1706.02998). The analytic one-layer formula the tests use.
 - S. H. Sack and M. Serbyn, "Quantum annealing initialization of the quantum approximate optimization algorithm", *Quantum* 5, 491 (2021), [arXiv:2101.05742](https://arxiv.org/abs/2101.05742). The Trotterized-annealing starting point, `--init tqa`.
 - L. Zhou, S.-T. Wang, S. Choi, H. Pichler and M. D. Lukin, "Quantum Approximate Optimization Algorithm: Performance, Mechanism, and Implementation on Near-Term Devices", *Phys. Rev. X* 10, 021067 (2020), [arXiv:1812.01041](https://arxiv.org/abs/1812.01041). How the optimal angles change with depth.
+
+## License
+
+[MIT](LICENSE).

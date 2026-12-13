@@ -2,6 +2,8 @@
 
 A quantum optimization algorithm, simulated from scratch and streamed step by step into a 3D graph that pulls itself apart into the two groups the algorithm is finding.
 
+**[Watch the live demo](https://gracinting.github.io/qaoa-maxcut-live/)**. It plays recorded runs in the browser, with nothing to install.
+
 ![A tangled grey graph of twelve nodes separates into an amber group and a cyan group while the approximation ratio climbs from 0.603 to 0.905.](media/hero.gif)
 
 The problem is Max-Cut: put each node of a network on one of two channels so that as many links as possible join nodes on different channels. The algorithm is QAOA, the Quantum Approximate Optimization Algorithm. The simulator, the optimizer and the streaming protocol are written from scratch; no quantum framework is involved except in one test that checks the simulator against PennyLane.
